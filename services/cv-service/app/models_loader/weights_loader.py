@@ -54,8 +54,16 @@ def load_models() -> LoadedModels:
     """Load fine-tuned two-stage weights or fall back to base pretrained models."""
     device = resolve_device(settings.device)
     yolo_path = settings.resolve_path(settings.yolo_weights_path)
+    v2_yolo_path = settings.resolve_path("weights/yolo_v2_best.pt")
+    if v2_yolo_path.exists() and settings.yolo_weights_path == "weights/yolov8n_plantdoc_best.pt":
+        yolo_path = v2_yolo_path
+
     fallback_yolo_path = settings.resolve_path(settings.fallback_yolo_weights)
+
     clf_path = settings.resolve_path(settings.classifier_weights_path)
+    v2_clf_path = settings.resolve_path("weights/classifier_v2_best.pt")
+    if v2_clf_path.exists() and settings.classifier_weights_path == "weights/efficientnet_b0_crop_best.pt":
+        clf_path = v2_clf_path
 
     _maybe_download_from_s3(yolo_path, settings.yolo_weights_path)
     _maybe_download_from_s3(clf_path, settings.classifier_weights_path)
