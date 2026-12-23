@@ -1,0 +1,19 @@
+                               precision    recall  f1-score   support
+
+                  Corn_Blight       0.78      0.58      0.67        12
+             Corn_Common_Rust       0.91      1.00      0.95        10
+          Corn_Gray_Leaf_Spot       0.33      0.50      0.40         4
+                 Corn_Healthy       1.00      1.00      1.00        40
+        Tomato_Bacterial_Spot       0.27      0.29      0.28        14
+          Tomato_Early_Blight       0.78      0.74      0.76        19
+               Tomato_Healthy       0.53      0.59      0.56        27
+           Tomato_Late_Blight       0.50      0.71      0.59        14
+             Tomato_Leaf_Mold       0.58      0.44      0.50        16
+          Tomato_Mosaic_Virus       0.65      0.56      0.60        36
+    Tomato_Septoria_Leaf_Spot       0.78      0.75      0.77        24
+          Tomato_Spider_Mites       1.00      1.00      1.00        40
+Tomato_Yellow_Leaf_Curl_Virus       0.74      0.76      0.75        42
+
+                     accuracy                           0.74       298
+                    macro avg       0.68      0.69      0.68       298
+                 weighted avg       0.75      0.74      0.74       298
