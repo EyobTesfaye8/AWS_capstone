@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CVPredictResponse",
+  "type": "object",
+  "required": ["quality_passed", "predictions"],
+  "properties": {
+    "quality_passed": { "type": "boolean" },
+    "quality_issue": { "type": ["string", "null"] },
+    "crop": { "type": ["string", "null"] },
+    "severity_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+    "needs_expert_escalation": { "type": "boolean" },
+    "model_mode": { "type": "string" },
+    "metrics": {
+      "type": ["object", "null"],
+      "properties": {
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "blur_laplacian": { "type": "number" },
+        "mean_brightness": { "type": "number" },
+        "file_size_bytes": { "type": "integer" }
+      }
+    },
+    "predictions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["label", "category", "confidence", "bbox"],
+        "properties": {
+          "label": { "type": "string" },
+          "category": {
+            "type": "string",
+            "enum": ["fungal", "bacterial", "viral", "pest", "nutrient_deficiency", "healthy", "unknown"]
+          },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+          "bbox": {
+            "type": "array",
+            "items": { "type": "integer" },
+            "minItems": 4,
+            "maxItems": 4
+          }
+        }
+      }
+    }
+  }
+}
+

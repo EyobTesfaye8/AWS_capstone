@@ -1,0 +1,3 @@
+# Ignore downloaded datasets locally; keep .gitignore tracked
+*
+!.gitignore

@@ -30,6 +30,10 @@ build/
 # ML weights & local vector stores
 services/cv-service/weights/*
 !services/cv-service/weights/.gitkeep
+services/cv-service/cv_trained_artifacts*
+services/cv-service/runs/
+*.pt
+*.onnx
 services/rag-service/chroma_db/*
 !services/rag-service/chroma_db/.gitkeep
 services/rag-service/knowledge_base/raw_documents/*

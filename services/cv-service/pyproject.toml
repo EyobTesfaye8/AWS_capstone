@@ -1,0 +1,10 @@
+[project]
+name = "agri-cv-service"
+version = "1.0.0"
+description = "OpenCV quality validator and Two-Stage YOLOv8 + EfficientNet crop disease detector"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
