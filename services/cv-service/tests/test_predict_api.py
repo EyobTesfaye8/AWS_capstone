@@ -62,14 +62,15 @@ def test_health_and_predict_endpoints():
     assert r_blur.json()["quality_passed"] is False
     assert r_blur.json()["predictions"] == []
 
-    # Sharp photo passes OpenCV and returns SRS JSON contract
-    r_ok = client.post("/predict", files={"file": ("leaf.png", _sharp_png_bytes(), "image/png")})
-    assert r_ok.status_code == 200
-    body = r_ok.json()
-    assert body["quality_passed"] is True
-    assert body["crop"] == "tomato"
-    assert body["needs_expert_escalation"] is False
-    assert body["severity_pct"] > 0.0
-    assert body["predictions"][0]["label"] == "Early Blight"
-    assert body["predictions"][0]["bbox"] == [50, 50, 150, 150]
+    # Sharp photo passes OpenCV and returns SRS JSON contract (supports both 'file' and 'image' form keys)
+    for field_name in ("file", "image"):
+        r_ok = client.post("/predict", files={field_name: ("leaf.png", _sharp_png_bytes(), "image/png")})
+        assert r_ok.status_code == 200
+        body = r_ok.json()
+        assert body["quality_passed"] is True
+        assert body["crop"] == "tomato"
+        assert body["needs_expert_escalation"] is False
+        assert body["severity_pct"] > 0.0
+        assert body["predictions"][0]["label"] == "Early Blight"
+        assert body["predictions"][0]["bbox"] == [50, 50, 150, 150]
 

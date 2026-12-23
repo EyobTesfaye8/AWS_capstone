@@ -1,7 +1,7 @@
 """Two-stage crop disease detection and classification endpoints."""
 
 from typing import Optional
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from app.api.dependencies import get_detector
 from app.schemas.cv_response import CVPredictResponse
@@ -14,14 +14,19 @@ router = APIRouter(tags=["Prediction"])
 @router.post("/predict", response_model=CVPredictResponse)
 @router.post("/validate-and-predict", response_model=CVPredictResponse)
 async def predict_crop_disease(
-    file: UploadFile = File(..., description="Crop leaf photo (JPEG or PNG, max 10 MB)."),
+    file: Optional[UploadFile] = File(default=None, description="Crop leaf photo (JPEG or PNG, max 10 MB)."),
+    image: Optional[UploadFile] = File(default=None, description="Alias form field used by core backend."),
     crop_hint: Optional[str] = Form(default=None, description="Optional crop hint (e.g., tomato, maize)."),
     confidence_threshold: Optional[float] = Form(default=None, ge=0.0, le=1.0),
     detector: CropDiseaseDetector = Depends(get_detector),
 ) -> CVPredictResponse:
     """Validate image quality with OpenCV, then run Two-Stage YOLOv8 + EfficientNet inference."""
-    raw_bytes = await file.read()
-    validation = validate_image_bytes(raw_bytes, content_type=file.content_type)
+    upload = file or image
+    if upload is None:
+        raise HTTPException(status_code=422, detail="Missing uploaded image ('file' or 'image' field required).")
+
+    raw_bytes = await upload.read()
+    validation = validate_image_bytes(raw_bytes, content_type=upload.content_type)
 
     if not validation.passed or validation.image_bgr is None:
         return CVPredictResponse(
