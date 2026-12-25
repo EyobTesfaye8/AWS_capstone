@@ -52,15 +52,40 @@ class CropDiseaseDetector:
         self.models = models
         self.transform = _build_transform(models.classifier_img_size)
 
-    def _classify_crop_roi(self, roi_bgr: np.ndarray) -> Optional[Tuple[str, float]]:
+    def _classify_crop_roi(
+        self,
+        roi_bgr: np.ndarray,
+        crop_hint: Optional[str] = None,
+    ) -> Optional[Tuple[str, float]]:
         if self.models.classifier_model is None or roi_bgr.size == 0:
             return None
         roi_rgb = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2RGB)
         pil_img = Image.fromarray(roi_rgb)
         tensor = self.transform(pil_img).unsqueeze(0).to(self.models.device)
         with torch.no_grad():
-            logits = self.models.classifier_model(tensor)
-            probs = torch.softmax(logits, dim=1)[0]
+            logits = self.models.classifier_model(tensor)[0]
+
+            # Zero-retraining crop-hint logit masking: restrict probabilities to the requested crop
+            if crop_hint:
+                norm_hint = crop_hint.strip().lower()
+                if norm_hint == "corn":
+                    norm_hint = "maize"
+                elif norm_hint in ("bell pepper", "bell_pepper"):
+                    norm_hint = "pepper"
+
+                allowed_indices = [
+                    idx
+                    for idx, name in self.models.classifier_classes.items()
+                    if map_raw_label(name)[0] == norm_hint
+                ]
+                if allowed_indices:
+                    mask = torch.full_like(logits, float("-inf"))
+                    for idx in allowed_indices:
+                        if 0 <= idx < logits.shape[0]:
+                            mask[idx] = logits[idx]
+                    logits = mask
+
+            probs = torch.softmax(logits, dim=0)
             conf, idx = torch.max(probs, dim=0)
         class_name = self.models.classifier_classes.get(int(idx.item()), f"class_{int(idx.item())}")
         return class_name, float(conf.item())
@@ -109,7 +134,7 @@ class CropDiseaseDetector:
                             x1, y1, x2, y2, width, height, settings.roi_context_pad
                         )
                         roi = image_bgr[py1:py2, px1:px2]
-                        clf_out = self._classify_crop_roi(roi)
+                        clf_out = self._classify_crop_roi(roi, crop_hint=crop_hint)
                         if clf_out is not None:
                             raw_label, clf_conf = clf_out
                             combined_conf = round(min(1.0, (yolo_conf * 0.35) + (clf_conf * 0.65)), 4)
@@ -133,7 +158,7 @@ class CropDiseaseDetector:
 
         # Fallback: if no box was proposed by YOLO but a fine-tuned classifier is loaded, classify whole leaf
         if not predictions and self.models.classifier_is_finetuned:
-            clf_out = self._classify_crop_roi(image_bgr)
+            clf_out = self._classify_crop_roi(image_bgr, crop_hint=crop_hint)
             if clf_out is not None:
                 raw_label, clf_conf = clf_out
                 crop, clean_label, category = map_raw_label(raw_label, crop_hint=crop_hint)

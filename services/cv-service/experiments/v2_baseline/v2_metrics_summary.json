@@ -1,0 +1,85 @@
+{
+  "version": "v2",
+  "crops": [
+    "tomato",
+    "corn",
+    "potato",
+    "pepper",
+    "apple"
+  ],
+  "roi_pad_ratio": 0.12,
+  "stage1_experiments": [
+    {
+      "model": "yolov8s",
+      "mAP50": 0.568,
+      "mAP50_95": 0.4329,
+      "precision": 0.5825,
+      "recall": 0.5411,
+      "agnostic_box_recall_iou50": 0.8328
+    }
+  ],
+  "stage2_experiments": [
+    {
+      "config": "efficientnet_b0_224",
+      "backbone": "efficientnet_b0",
+      "img_size": 224,
+      "best_field_macro_f1": 0.6038
+    },
+    {
+      "config": "efficientnet_b2_260",
+      "backbone": "efficientnet_b2",
+      "img_size": 260,
+      "best_field_macro_f1": 0.5959
+    }
+  ],
+  "selected_stage2_real_field": {
+    "backbone": "efficientnet_b0",
+    "img_size": 224,
+    "samples": 305,
+    "accuracy": 0.6393,
+    "macro_f1": 0.6038,
+    "weighted_f1": 0.6439
+  },
+  "selected_stage2_overall_with_lab": {
+    "samples": 367,
+    "macro_f1": 0.6434,
+    "weighted_f1": 0.7041
+  },
+  "field_confidence_sweep": [
+    {
+      "threshold": 0.5,
+      "accepted_accuracy": 0.7406,
+      "escalation_rate_pct": 30.49
+    },
+    {
+      "threshold": 0.6,
+      "accepted_accuracy": 0.7619,
+      "escalation_rate_pct": 38.03
+    },
+    {
+      "threshold": 0.65,
+      "accepted_accuracy": 0.756,
+      "escalation_rate_pct": 44.92
+    },
+    {
+      "threshold": 0.7,
+      "accepted_accuracy": 0.7733,
+      "escalation_rate_pct": 50.82
+    },
+    {
+      "threshold": 0.75,
+      "accepted_accuracy": 0.7669,
+      "escalation_rate_pct": 56.39
+    },
+    {
+      "threshold": 0.8,
+      "accepted_accuracy": 0.7778,
+      "escalation_rate_pct": 64.59
+    },
+    {
+      "threshold": 0.85,
+      "accepted_accuracy": 0.8434,
+      "escalation_rate_pct": 72.79
+    }
+  ]
+}
