@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     confidence_threshold: float = 0.25
     iou_threshold: float = 0.45
     escalation_threshold: float = 0.70
+    yolo_disease_weight: float = 0.10  # 10% Stage-1 disease deduction + 90% Stage-2 classifier
 
     # OpenCV image quality gate thresholds
     min_blur_laplacian: float = 75.0

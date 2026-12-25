@@ -167,7 +167,7 @@ class OnnxTwoStageEngine:
             detections.append((x1, y1, x2, y2, float(confs[int(idx)]), self.yolo_names.get(cid, f"class_{cid}")))
         return detections
 
-    def _run_classifier(self, roi_bgr: np.ndarray, crop_hint: Optional[str] = None) -> Tuple[str, float]:
+    def _run_classifier_probs(self, roi_bgr: np.ndarray, crop_hint: Optional[str] = None) -> np.ndarray:
         roi_rgb = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2RGB)
         resized = cv2.resize(roi_rgb, (self.clf_img_size, self.clf_img_size), interpolation=cv2.INTER_LINEAR)
         arr = resized.astype(np.float32) / 255.0
@@ -191,9 +191,30 @@ class OnnxTwoStageEngine:
                     masked[i] = logits[i]
                 logits = masked
 
-        probs = _softmax(logits)
-        best_idx = int(np.argmax(probs))
-        return self.clf_classes[best_idx], float(probs[best_idx])
+        return _softmax(logits)
+
+    def _fuse_with_yolo_vote(
+        self,
+        clf_probs: np.ndarray,
+        yolo_label: str,
+        yolo_conf: float,
+        crop_hint: Optional[str] = None,
+    ) -> Tuple[str, float]:
+        w_yolo = max(0.0, min(0.5, float(settings.yolo_disease_weight)))
+        fused = clf_probs.copy()
+        if w_yolo > 0.0 and yolo_label.lower() != "other_leaf":
+            target = map_raw_label(yolo_label, crop_hint=crop_hint)[:2]
+            vote_idx = None
+            for i, name in enumerate(self.clf_classes):
+                if name == yolo_label or map_raw_label(name)[:2] == target:
+                    vote_idx = i
+                    break
+            if vote_idx is not None:
+                yolo_vec = np.zeros_like(fused)
+                yolo_vec[vote_idx] = min(1.0, max(0.0, yolo_conf))
+                fused = ((1.0 - w_yolo) * fused) + (w_yolo * yolo_vec)
+        best_idx = int(np.argmax(fused))
+        return self.clf_classes[best_idx], float(min(1.0, fused[best_idx]))
 
     def predict(
         self,
@@ -209,13 +230,16 @@ class OnnxTwoStageEngine:
         predictions: List[PredictionItem] = []
         detected_crop: Optional[str] = crop_hint.lower() if crop_hint else None
 
-        for x1, y1, x2, y2, yolo_conf, _yolo_label in detections:
+        for x1, y1, x2, y2, yolo_conf, yolo_label in detections:
             px1, py1, px2, py2 = _expand_bbox(x1, y1, x2, y2, width, height, self.roi_pad_ratio)
             roi = image_bgr[py1:py2, px1:px2]
             if roi.size == 0:
                 continue
-            clf_label, clf_conf = self._run_classifier(roi, crop_hint=crop_hint)
-            combined_conf = round(min(1.0, (yolo_conf * 0.35) + (clf_conf * 0.65)), 4)
+            clf_probs = self._run_classifier_probs(roi, crop_hint=crop_hint)
+            clf_label, fused_conf = self._fuse_with_yolo_vote(
+                clf_probs, yolo_label, yolo_conf, crop_hint=crop_hint
+            )
+            combined_conf = round(fused_conf, 4)
             crop, clean_label, category = map_raw_label(clf_label, crop_hint=crop_hint)
             if crop and not detected_crop:
                 detected_crop = crop
@@ -230,7 +254,10 @@ class OnnxTwoStageEngine:
 
         # Fallback: whole-leaf classification if YOLO proposes no box
         if not predictions:
-            clf_label, clf_conf = self._run_classifier(image_bgr, crop_hint=crop_hint)
+            clf_probs = self._run_classifier_probs(image_bgr, crop_hint=crop_hint)
+            best_idx = int(np.argmax(clf_probs))
+            clf_label = self.clf_classes[best_idx]
+            clf_conf = float(clf_probs[best_idx])
             crop, clean_label, category = map_raw_label(clf_label, crop_hint=crop_hint)
             if crop and not detected_crop:
                 detected_crop = crop
