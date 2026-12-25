@@ -1,0 +1,9 @@
+# Lightweight zero-PyTorch runtime dependencies (fits Render Free Tier 512 MB RAM)
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12
+pydantic>=2.9.0
+pydantic-settings>=2.6.0
+onnxruntime>=1.19.0
+opencv-python-headless>=4.10.0
+numpy>=1.26.0,<2.3.0

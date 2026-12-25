@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: agri-cv-api
+    runtime: docker
+    plan: free
+    rootDir: services/cv-service
+    dockerfilePath: ./Dockerfile.onnx
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: LOG_LEVEL
+        value: INFO
+      - key: ONNX_HF_BASE_URL
+        value: https://huggingface.co/AbelaTT/agri-cv-models/resolve/main/v2_onnx
