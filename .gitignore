@@ -34,6 +34,7 @@ services/cv-service/cv_trained_artifacts*
 services/cv-service/runs/
 *.pt
 *.onnx
+!Dockerfile.onnx
 services/rag-service/chroma_db/*
 !services/rag-service/chroma_db/.gitkeep
 services/rag-service/knowledge_base/raw_documents/*
