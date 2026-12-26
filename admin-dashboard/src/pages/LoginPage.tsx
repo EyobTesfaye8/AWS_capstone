@@ -1,7 +1,7 @@
 import { AlertCircle, ArrowRight, Lock } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { LinkedFarmLogo } from '../components/Logo';
+import { FarmPrintLogo } from '../components/Logo';
 import { useAuth } from '../context/AuthContext';
 
 export function LoginPage() {
@@ -10,7 +10,7 @@ export function LoginPage() {
   const location = useLocation();
   const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname || '/';
 
-  const [email, setEmail] = useState('admin@linkedfarm.ag');
+  const [email, setEmail] = useState('admin@farmprint.ag');
   const [password, setPassword] = useState('admin1234');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -33,12 +33,12 @@ export function LoginPage() {
     <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-brand-50 via-slate-50 to-emerald-50/40 px-4 py-12">
       <div className="card w-full max-w-md p-8">
         <div className="mb-6 flex justify-center">
-          <LinkedFarmLogo />
+          <FarmPrintLogo />
         </div>
         <div className="text-center">
           <h1 className="text-xl font-bold text-slate-900">Admin Console Sign In</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Manage Linked Farm multimodal RAG knowledge documents and embeddings.
+            Manage FarmPrint multimodal RAG knowledge documents and embeddings.
           </p>
         </div>
 
@@ -60,7 +60,7 @@ export function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="input-field"
-              placeholder="admin@linkedfarm.ag"
+              placeholder="admin@farmprint.ag"
               required
             />
           </div>

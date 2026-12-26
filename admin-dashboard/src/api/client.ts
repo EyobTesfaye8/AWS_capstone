@@ -1,7 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import { loadSettings } from './settingsStorage';
 
-export const AUTH_TOKEN_KEY = 'linked_farm_admin_token';
+export const AUTH_TOKEN_KEY = 'farmprint_admin_token';
 
 export const apiClient = axios.create({
   timeout: 30000,

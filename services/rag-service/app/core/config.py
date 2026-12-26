@@ -17,7 +17,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "Linked Farm Multimodal RAG Service"
+    app_name: str = "FarmPrint Multimodal RAG Service"
     app_env: str = "development"
     app_host: str = "0.0.0.0"
     app_port: int = 8000
@@ -86,7 +86,6 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
-
     @property
     def crop_list(self) -> List[str]:
         return [c.strip().lower() for c in self.allowed_crops.split(",") if c.strip()]

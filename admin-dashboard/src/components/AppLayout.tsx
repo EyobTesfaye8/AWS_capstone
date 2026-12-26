@@ -17,7 +17,7 @@ import { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
-import { LinkedFarmLogo } from './Logo';
+import { FarmPrintLogo } from './Logo';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -33,7 +33,7 @@ const NAV_ITEMS = [
 const ROUTE_TITLES: Record<string, { title: string; subtitle: string }> = {
   '/': {
     title: 'Knowledge Base Overview',
-    subtitle: 'Analytics and indexing health for the Linked Farm multimodal RAG corpus',
+    subtitle: 'Analytics and indexing health for the FarmPrint multimodal RAG corpus',
   },
   '/upload': {
     title: 'Upload Documents',
@@ -117,7 +117,7 @@ export function AppLayout() {
             collapsed ? 'justify-center' : 'justify-between'
           }`}
         >
-          <LinkedFarmLogo collapsed={collapsed} />
+          <FarmPrintLogo collapsed={collapsed} />
           {!collapsed && (
             <button
               type="button"
@@ -193,7 +193,7 @@ export function AppLayout() {
           />
           <aside className="fixed inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-white shadow-xl">
             <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4">
-              <LinkedFarmLogo />
+              <FarmPrintLogo />
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}

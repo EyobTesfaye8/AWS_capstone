@@ -1,6 +1,6 @@
-# Linked Farm — Multimodal RAG Admin Dashboard
+# FarmPrint — Multimodal RAG Admin Dashboard
 
-React + Vite + TypeScript + Tailwind CSS administration dashboard for managing the **Linked Farm** agricultural Retrieval-Augmented Generation (RAG) knowledge base across **Tomato, Maize, Potato, Pepper, and Apple**.
+React + Vite + TypeScript + Tailwind CSS administration dashboard for managing the **FarmPrint** agricultural Retrieval-Augmented Generation (RAG) knowledge base across **Tomato, Maize, Potato, Pepper, and Apple**.
 
 > **Integration Note:** This app lives in `AWS_capstone/admin-dashboard/` alongside the existing Flutter Android app (`frontend/`), Express API (`services/backend/`), and Python microservices (`services/rag-service/`, `services/cv-service/`). No existing Flutter or backend files were modified or removed.
 

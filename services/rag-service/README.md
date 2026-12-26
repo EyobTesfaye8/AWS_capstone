@@ -1,4 +1,4 @@
-# Linked Farm — Multimodal Agricultural RAG Service
+# FarmPrint — Multimodal Agricultural RAG Service
 
 Production-oriented FastAPI backend implementing multimodal document ingestion, separate text & visual vector storage, Reciprocal Rank Fusion (RRF) hybrid retrieval, and grounded citation-preserving answers for **Tomato, Maize, Potato, Pepper, and Apple**.
 
@@ -80,7 +80,7 @@ API docs: `http://localhost:8000/docs`
 Install the optional packages commented in `requirements.txt` (`chromadb`, `sentence-transformers`, `torch`, `transformers`, `docling`, `pytesseract`/`paddleocr`, `psycopg[binary]`) and set:
 
 ```env
-DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/linkedfarm_rag
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/farmprint_rag
 VECTOR_STORE_BACKEND=chromadb
 TEXT_EMBEDDING_BACKEND=bge-m3
 IMAGE_EMBEDDING_BACKEND=siglip

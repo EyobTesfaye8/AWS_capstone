@@ -2,12 +2,12 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 import { AUTH_TOKEN_KEY } from '../api/client';
 import type { AdminUser } from '../types/rag';
 
-const AUTH_USER_KEY = 'linked_farm_admin_user';
+const AUTH_USER_KEY = 'farmprint_admin_user';
 
 const DEFAULT_DEMO_USER: AdminUser = {
   id: 'admin-001',
   name: 'Dr. Elena Morales',
-  email: 'admin@linkedfarm.ag',
+  email: 'admin@farmprint.ag',
   role: 'admin',
 };
 

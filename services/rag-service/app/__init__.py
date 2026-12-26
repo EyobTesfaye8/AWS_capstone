@@ -1,1 +1,1 @@
-"""Linked Farm Multimodal Agricultural RAG Service."""
+"""FarmPrint Multimodal Agricultural RAG Service."""

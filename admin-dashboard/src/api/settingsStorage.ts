@@ -1,6 +1,6 @@
 import type { AppSettings } from '../types/rag';
 
-const SETTINGS_STORAGE_KEY = 'linked_farm_admin_settings_v1';
+const SETTINGS_STORAGE_KEY = 'farmprint_admin_settings_v1';
 
 export function getDefaultSettings(): AppSettings {
   const envBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8000';

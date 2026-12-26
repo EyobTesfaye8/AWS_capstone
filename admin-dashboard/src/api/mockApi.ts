@@ -202,7 +202,7 @@ export const mockRagApi = {
       document_type: payload.document_type,
       author: payload.author.trim() || 'Unknown Author',
       publication_year: payload.publication_year,
-      source_organization: payload.source_organization.trim() || 'Linked Farm Knowledge Base',
+      source_organization: payload.source_organization.trim() || 'FarmPrint Knowledge Base',
       source_url: payload.source_url?.trim() || undefined,
       keywords: payload.keywords,
       description: payload.description.trim(),
@@ -452,10 +452,10 @@ export const mockRagApi = {
 
     const isLateBlight = queryLower.includes('late blight') || queryLower.includes('tomato');
     const answer = isLateBlight
-      ? `Based on the indexed Linked Farm mock corpus, **late blight** (*Phytophthora infestans*) on tomato presents as water-soaked, pale green to dark brown irregular lesions on leaflet tips and margins, often accompanied by white downy sporulation on the underside during cool, humid conditions (15–22°C, >90% RH).\n\n**Recommended Management Practices:**\n1. **Cultural Prevention:** Use resistant cultivars, certified disease-free transplants, wider spacing for canopy airflow, and drip irrigation instead of overhead watering.\n2. **Sanitation:** Remove and destroy volunteer tomato/potato hosts and infected crop debris outside the field border.\n3. **Fungicide Rotation:** When weather alerts favor infection, alternate registered protectant and targeted systemic fungicides from different FRAC mode-of-action groups. Verify approved local active ingredients, rates, and pre-harvest intervals with a qualified agronomist.`
+      ? `Based on the indexed FarmPrint mock corpus, **late blight** (*Phytophthora infestans*) on tomato presents as water-soaked, pale green to dark brown irregular lesions on leaflet tips and margins, often accompanied by white downy sporulation on the underside during cool, humid conditions (15–22°C, >90% RH).\n\n**Recommended Management Practices:**\n1. **Cultural Prevention:** Use resistant cultivars, certified disease-free transplants, wider spacing for canopy airflow, and drip irrigation instead of overhead watering.\n2. **Sanitation:** Remove and destroy volunteer tomato/potato hosts and infected crop debris outside the field border.\n3. **Fungicide Rotation:** When weather alerts favor infection, alternate registered protectant and targeted systemic fungicides from different FRAC mode-of-action groups. Verify approved local active ingredients, rates, and pre-harvest intervals with a qualified agronomist.`
       : `Mock RAG synthesis for "${request.question}"${
           cropFilter !== 'all' ? ` (Crop: ${getCropMeta(cropFilter).label})` : ''
-        }:\n\nThe top retrieved chunks highlight integrated scouting, sanitation, resistant varieties, and targeted interventions from the Linked Farm corpus. Connect the live FastAPI backend (\`/api/v1/rag/query\`) to run real BAAI/bge-m3 vector search and LLM synthesis against ChromaDB.`;
+        }:\n\nThe top retrieved chunks highlight integrated scouting, sanitation, resistant varieties, and targeted interventions from the FarmPrint corpus. Connect the live FastAPI backend (\`/api/v1/rag/query\`) to run real BAAI/bge-m3 vector search and LLM synthesis against ChromaDB.`;
 
     return {
       query_id: `q-${Date.now().toString(36)}`,
