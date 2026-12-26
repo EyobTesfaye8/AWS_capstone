@@ -252,6 +252,16 @@ describe('cv-client.service', () => {
           quality_passed: true,
           quality_issue: null,
           crop: 'tomato',
+          severity_pct: 24.5,
+          needs_expert_escalation: false,
+          model_mode: 'two_stage_onnx_fp32',
+          metrics: {
+            width: 640,
+            height: 480,
+            blur_laplacian: 145.2,
+            mean_brightness: 120.4,
+            file_size_bytes: 54321,
+          },
           predictions: [
             {
               label: 'Nitrogen deficiency',
@@ -275,19 +285,32 @@ describe('cv-client.service', () => {
       buffer: Buffer.from('fake-image'),
       filename: 'leaf.jpg',
       mimeType: 'image/jpeg',
+      cropHint: 'tomato',
       requestId: 'req-cv-1',
     });
 
     expect(result.predictions[0].category).toBe('nutrient_deficiency');
     expect(result.predictions[1].category).toBe('fungal');
+    expect(result.severity_pct).toBe(24.5);
+    expect(result.needs_expert_escalation).toBe(false);
+    expect(result.model_mode).toBe('two_stage_onnx_fp32');
+    expect(result.metrics).toEqual({
+      width: 640,
+      height: 480,
+      blur_laplacian: 145.2,
+      mean_brightness: 120.4,
+      file_size_bytes: 54321,
+    });
 
     const [url, init] = fetchSpy.mock.calls[0];
     expect(url).toBe('http://cv.local:8001/predict');
     expect(init?.method).toBe('POST');
     expect(init?.headers).toMatchObject({ 'X-Request-Id': 'req-cv-1' });
     expect(init?.body).toBeInstanceOf(FormData);
-    const uploaded = (init?.body as FormData).get('image');
-    expect(uploaded).toBeInstanceOf(Blob);
+    const form = init?.body as FormData;
+    expect(form.get('image')).toBeInstanceOf(Blob);
+    expect(form.get('crop_hint')).toBe('tomato');
+    expect(form.get('confidence_threshold')).toBeNull();
   });
 
   it('throws 502 BadGatewayError on invalid category or out-of-range confidence', async () => {

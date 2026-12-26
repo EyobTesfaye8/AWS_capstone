@@ -79,3 +79,6 @@ override.tf.json
 logs/
 *.log
 uploads/
+
+# Local backend docs (ignored per owner request)
+services/backend/docs/
