@@ -1,0 +1,29 @@
+# Secrets & local environment (NEVER bake into Docker image!)
+.env
+.env.*
+!.env.example
+
+# Local virtual environments
+venv/
+.venv/
+env/
+
+# Persistent runtime data & local vector backups (mounted as volumes)
+storage/
+chroma_db/
+knowledge_base/
+
+# Development, caches & tests
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+tests/
+*.log
+.git/
+.gitignore
+*.md
+Dockerfile
+.dockerignore
