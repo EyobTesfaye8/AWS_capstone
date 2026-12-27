@@ -1,9 +1,10 @@
-import { env, isConfiguredUrl } from './env';
+import { env, isConfiguredUrl, isTestingValue } from './env';
 
 export const servicesConfig = {
   cv: {
     name: 'cv-service',
     baseUrl: env.CV_SERVICE_URL.replace(/\/+$/, ''),
+    apiKey: isTestingValue(env.CV_API_KEY) ? '' : env.CV_API_KEY,
     timeoutMs: env.CV_SERVICE_TIMEOUT_MS,
     isConfigured: isConfiguredUrl(env.CV_SERVICE_URL),
   },

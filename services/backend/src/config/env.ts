@@ -45,7 +45,8 @@ const rawEnvSchema = z.object({
   END_POINT: z.string().default(''),
 
   CV_SERVICE_URL: z.string().default(''),
-  CV_SERVICE_TIMEOUT_MS: z.coerce.number().int().min(500).max(120000).default(15000),
+  CV_API_KEY: z.string().default(''),
+  CV_SERVICE_TIMEOUT_MS: z.coerce.number().int().min(500).max(120000).default(30000),
   AGENT_SERVICE_URL: z.string().default(''),
   AGENT_SERVICE_TIMEOUT_MS: z.coerce.number().int().min(500).max(120000).default(30000),
   RAG_SERVICE_URL: z.string().default(''),
@@ -110,6 +111,7 @@ export interface AppEnv {
   R2_ENDPOINT: string;
 
   CV_SERVICE_URL: string;
+  CV_API_KEY: string;
   CV_SERVICE_TIMEOUT_MS: number;
   AGENT_SERVICE_URL: string;
   AGENT_SERVICE_TIMEOUT_MS: number;
@@ -383,6 +385,7 @@ export function parseEnv(source: NodeJS.ProcessEnv): AppEnv {
     R2_ENDPOINT,
 
     CV_SERVICE_URL,
+    CV_API_KEY: raw.CV_API_KEY.trim(),
     CV_SERVICE_TIMEOUT_MS: raw.CV_SERVICE_TIMEOUT_MS,
     AGENT_SERVICE_URL,
     AGENT_SERVICE_TIMEOUT_MS: raw.AGENT_SERVICE_TIMEOUT_MS,

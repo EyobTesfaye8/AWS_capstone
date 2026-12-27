@@ -143,6 +143,7 @@ function mapScanWithReviewRow(row: ScanWithReviewRow): ScanWithReview {
 }
 
 export interface CreateScanInput {
+  id?: string;
   farmId: string;
   imageKey: string;
   imageUrl?: string | null;
@@ -181,9 +182,31 @@ export interface ScanWithFarmContext {
 }
 
 export async function createScan(input: CreateScanInput): Promise<ScanRecord> {
+  const columns = input.id ? `id,\n       ` : '';
+  const idPlaceholder = input.id ? `$1, ` : '';
+  const baseIdx = input.id ? 2 : 1;
+  const placeholders = Array.from({ length: 14 }, (_, i) => `$${baseIdx + i}`);
+  const values: unknown[] = [
+    ...(input.id ? [input.id] : []),
+    input.farmId,
+    input.imageKey,
+    input.imageUrl ?? null,
+    input.cvLabel,
+    input.cvCategory,
+    input.detectedCrop,
+    input.confidence,
+    JSON.stringify(input.boundingBoxesJson),
+    JSON.stringify(input.weatherJson),
+    JSON.stringify(input.treatmentPlanJson),
+    JSON.stringify(input.citationsJson),
+    input.farmerNotes,
+    input.needsExpertEscalation,
+    input.status,
+  ];
+
   const result = await query<ScanRow>(
     `INSERT INTO scans (
-       farm_id,
+       ${columns}farm_id,
        image_key,
        image_url,
        cv_label,
@@ -198,24 +221,9 @@ export async function createScan(input: CreateScanInput): Promise<ScanRecord> {
        needs_expert_escalation,
        status
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb, $11::jsonb, $12, $13, $14)
+     VALUES (${idPlaceholder}${placeholders[0]}, ${placeholders[1]}, ${placeholders[2]}, ${placeholders[3]}, ${placeholders[4]}, ${placeholders[5]}, ${placeholders[6]}, ${placeholders[7]}::jsonb, ${placeholders[8]}::jsonb, ${placeholders[9]}::jsonb, ${placeholders[10]}::jsonb, ${placeholders[11]}, ${placeholders[12]}, ${placeholders[13]})
      RETURNING ${SCAN_COLUMNS}`,
-    [
-      input.farmId,
-      input.imageKey,
-      input.imageUrl ?? null,
-      input.cvLabel,
-      input.cvCategory,
-      input.detectedCrop,
-      input.confidence,
-      JSON.stringify(input.boundingBoxesJson),
-      JSON.stringify(input.weatherJson),
-      JSON.stringify(input.treatmentPlanJson),
-      JSON.stringify(input.citationsJson),
-      input.farmerNotes,
-      input.needsExpertEscalation,
-      input.status,
-    ],
+    values,
   );
   return mapScanRow(result.rows[0]);
 }
