@@ -30,7 +30,7 @@ export function RagTestingPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [question, setQuestion] = useState(PRESET_QUESTIONS[0]);
-  const [crop, setCrop] = useState<CropCategory | 'all'>('tomato');
+  const [crop, setCrop] = useState<CropCategory | 'all'>('all');
   const [topK, setTopK] = useState(4);
   const [includeImages, setIncludeImages] = useState(true);
 
@@ -346,8 +346,23 @@ export function RagTestingPage() {
 
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="rounded-full bg-brand-50 px-2.5 py-0.5 font-semibold text-brand-800">
-                  Confidence: {Math.round(result.confidence * 100)}%
+                  Retrieval Score: {result.confidence.toFixed(2)}
                 </span>
+                {result.retrieval_strength && (
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-medium capitalize text-slate-700">
+                    Strength: {result.retrieval_strength}
+                  </span>
+                )}
+                {result.support_status && (
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-medium capitalize text-slate-700">
+                    Support: {result.support_status.replace('_', ' ')}
+                  </span>
+                )}
+                {result.evidence_coverage !== undefined && (
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-600 tabular-nums">
+                    Coverage: {Math.round(result.evidence_coverage * 100)}%
+                  </span>
+                )}
                 <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-600 tabular-nums">
                   {formatDuration(result.latency_ms)}
                 </span>
@@ -365,9 +380,19 @@ export function RagTestingPage() {
               result.ethiopian_evidence_count !== undefined ||
               (result.citations && result.citations.length > 0)) && (
               <div className="mt-4 space-y-2 border-t border-slate-100 pt-3 text-xs">
-                {result.evidence_sufficient === false && (
+                {result.crop_compatible === false && result.mismatch_warning && (
+                  <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-900">
+                    <strong>Crop Filter Mismatch:</strong> {result.mismatch_warning}
+                  </p>
+                )}
+                {result.evidence_sufficient === false && result.crop_compatible !== false && (
                   <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
-                    <strong>Uncertainty Warning:</strong> Retrieved evidence did not meet the confidence threshold for a reliable identification.
+                    <strong>Uncertainty Warning:</strong> Retrieved evidence did not meet the validation criteria for a reliable answer.
+                  </p>
+                )}
+                {result.guardrail_warnings && result.guardrail_warnings.length > 0 && (
+                  <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-900">
+                    <strong>Safety Guardrail:</strong> {result.guardrail_warnings.join(' ')}
                   </p>
                 )}
                 {result.ethiopian_evidence_count !== undefined && (
@@ -376,6 +401,12 @@ export function RagTestingPage() {
                     <strong>{result.international_evidence_count ?? 0}</strong> International
                     {result.generation_mode && (
                       <span> · Mode: <code className="rounded bg-slate-100 px-1">{result.generation_mode}</code></span>
+                    )}
+                    {result.reranker_backend && (
+                      <span> · Reranker: <code className="rounded bg-slate-100 px-1">{result.reranker_backend}</code></span>
+                    )}
+                    {result.dense_hits_count !== undefined && result.lexical_hits_count !== undefined && (
+                      <span> · Hits: D={result.dense_hits_count} / BM25={result.lexical_hits_count}</span>
                     )}
                   </p>
                 )}

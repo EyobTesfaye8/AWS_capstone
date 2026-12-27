@@ -16,6 +16,8 @@ export const ragQueryService = {
     const payload = {
       question: request.question,
       crop: request.crop && request.crop !== 'all' ? request.crop : undefined,
+      disease: request.disease || undefined,
+      document_id: request.document_id || undefined,
       top_k: request.top_k ?? 5,
       include_images: request.include_images ?? true,
       prioritize_ethiopian: true,

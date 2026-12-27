@@ -102,9 +102,6 @@ export function UploadDocumentsPage() {
     }
     if (accepted.length > 0) {
       setQueue((prev) => [...prev, ...accepted]);
-      if (!title.trim() && accepted.length === 1 && queue.length === 0) {
-        setTitle(accepted[0].file.name.replace(/\.pdf$/i, '').replace(/[-_]+/g, ' ').trim());
-      }
     }
   };
 
@@ -135,8 +132,8 @@ export function UploadDocumentsPage() {
     if (queue.filter((q) => q.status === 'queued' || q.status === 'error').length === 0) {
       errors.files = 'Please select at least one valid PDF document.';
     }
-    if (queue.length === 1 && title.trim().length < 2) {
-      errors.title = 'Document title must be at least 2 characters.';
+    if (queue.length === 1 && title.trim().length > 0 && title.trim().length < 2) {
+      errors.title = 'Document title must be at least 2 characters (or leave blank to auto-detect from PDF).';
     }
     const yearNum = Number(publicationYear);
     if (!Number.isInteger(yearNum) || yearNum < 1950 || yearNum > new Date().getFullYear() + 1) {

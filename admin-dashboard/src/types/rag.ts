@@ -273,6 +273,8 @@ export interface RagRetrievedImage {
 export interface RagQueryRequest {
   question: string;
   crop?: CropCategory | 'all';
+  disease?: string;
+  document_id?: string;
   top_k?: number;
   include_images?: boolean;
 }
@@ -297,6 +299,16 @@ export interface RagQueryResponse {
   citations?: string[];
   disclaimer?: string;
   is_mock?: boolean;
+  retrieval_strength?: string;
+  support_status?: string;
+  evidence_coverage?: number;
+  crop_compatible?: boolean;
+  mismatch_warning?: string | null;
+  reranker_backend?: string;
+  dense_hits_count?: number;
+  lexical_hits_count?: number;
+  evidence_reasons?: string[];
+  guardrail_warnings?: string[];
 }
 
 export interface AdminUser {
