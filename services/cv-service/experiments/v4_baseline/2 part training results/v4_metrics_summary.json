@@ -1,0 +1,572 @@
+{
+  "version": "v4",
+  "crops": [
+    "apple",
+    "bean",
+    "coffee",
+    "corn",
+    "pepper",
+    "potato",
+    "tomato",
+    "wheat"
+  ],
+  "num_classes": 32,
+  "class_names": [
+    "Apple_Cedar_Apple_Rust",
+    "Apple_Healthy",
+    "Apple_Scab",
+    "Bean_Angular_Leaf_Spot",
+    "Bean_Anthracnose",
+    "Bean_Healthy",
+    "Bean_Rust",
+    "Coffee_Cercospora",
+    "Coffee_Healthy",
+    "Coffee_Leaf_Rust",
+    "Coffee_Miner",
+    "Coffee_Phoma",
+    "Corn_Blight",
+    "Corn_Common_Rust",
+    "Corn_Gray_Leaf_Spot",
+    "Corn_Healthy",
+    "Pepper_Bacterial_Spot",
+    "Pepper_Healthy",
+    "Potato_Early_Blight",
+    "Potato_Healthy",
+    "Potato_Late_Blight",
+    "Tomato_Bacterial_Spot",
+    "Tomato_Early_Blight",
+    "Tomato_Healthy",
+    "Tomato_Late_Blight",
+    "Tomato_Leaf_Mold",
+    "Tomato_Mosaic_Virus",
+    "Tomato_Septoria_Leaf_Spot",
+    "Tomato_Yellow_Leaf_Curl_Virus",
+    "Wheat_Healthy",
+    "Wheat_Septoria",
+    "Wheat_Stripe_Rust"
+  ],
+  "roi_pad_ratio": 0.12,
+  "temperature_scaling_T": 0.7815,
+  "stage1_experiments": [
+    {
+      "model": "yolo_v4_yolov8s",
+      "nc": 20,
+      "class_aware_mAP50": 0.5784,
+      "class_aware_mAP50_95": 0.4379,
+      "class_aware_precision": 0.5197,
+      "class_aware_recall": 0.5529,
+      "class_agnostic_mAP50": 0.8492,
+      "class_agnostic_mAP50_95": 0.6246,
+      "target_leaf_box_recall_iou50": 0.8525,
+      "all_leaf_box_recall_iou50": 0.8894,
+      "mean_iou_matched": 0.8694,
+      "median_iou_matched": 0.895,
+      "size_mb": 22.52,
+      "selection_score": 0.6951
+    },
+    {
+      "model": "yolo_v4_yolov8m",
+      "nc": 20,
+      "class_aware_mAP50": 0.5987,
+      "class_aware_mAP50_95": 0.4714,
+      "class_aware_precision": 0.5026,
+      "class_aware_recall": 0.625,
+      "class_agnostic_mAP50": 0.875,
+      "class_agnostic_mAP50_95": 0.6605,
+      "target_leaf_box_recall_iou50": 0.8918,
+      "all_leaf_box_recall_iou50": 0.9204,
+      "mean_iou_matched": 0.8736,
+      "median_iou_matched": 0.8995,
+      "size_mb": 52.04,
+      "selection_score": 0.7291
+    }
+  ],
+  "stage1_best": {
+    "model": "yolo_v4_yolov8m",
+    "nc": 20,
+    "class_aware_mAP50": 0.5987,
+    "class_aware_mAP50_95": 0.4714,
+    "class_aware_precision": 0.5026,
+    "class_aware_recall": 0.625,
+    "class_agnostic_mAP50": 0.875,
+    "class_agnostic_mAP50_95": 0.6605,
+    "target_leaf_box_recall_iou50": 0.8918,
+    "all_leaf_box_recall_iou50": 0.9204,
+    "mean_iou_matched": 0.8736,
+    "median_iou_matched": 0.8995,
+    "size_mb": 52.04,
+    "selection_score": 0.7291
+  },
+  "stage2_experiments": [
+    {
+      "config": "convnext_tiny_288",
+      "backbone": "convnext_tiny",
+      "img_size": 288,
+      "source": "part1_saved",
+      "best_combined_score": 0.7866,
+      "best_pd_acc": 0.6484,
+      "best_pd_macro_f1": 0.6344,
+      "best_pd_masked_f1": 0.6989,
+      "best_multi_acc": 0.9563,
+      "best_multi_macro_f1": 0.8802,
+      "best_multi_masked_f1": 0.9001,
+      "size_mb": 111.44
+    },
+    {
+      "config": "efficientnet_b3_300",
+      "backbone": "efficientnet_b3",
+      "img_size": 300,
+      "source": "part2_trained",
+      "best_epoch_overall": 3,
+      "best_combined_score": 0.7704,
+      "best_pd_acc": 0.619,
+      "best_pd_macro_f1": 0.6014,
+      "best_pd_masked_f1": 0.6834,
+      "best_multi_acc": 0.94,
+      "best_multi_macro_f1": 0.8458,
+      "best_multi_masked_f1": 0.8903,
+      "size_mb": 43.52
+    }
+  ],
+  "stage2_winner": "convnext_tiny_288",
+  "training_histories": {
+    "efficientnet_b3_300": {
+      "phase": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "train_loss": [
+        1.3474,
+        0.7678,
+        0.6917,
+        0.6664,
+        0.6249,
+        0.6252,
+        0.621,
+        0.396,
+        0.5131,
+        0.4796,
+        0.4652,
+        0.456,
+        0.4571
+      ],
+      "train_acc": [
+        0.6703,
+        0.828,
+        0.8538,
+        0.834,
+        0.864,
+        0.8586,
+        0.8517,
+        0.9916,
+        0.9509,
+        0.9656,
+        0.9698,
+        0.9741,
+        0.9724
+      ],
+      "pd_acc": [
+        0.5788,
+        0.6337,
+        0.619,
+        0.6227,
+        0.6374,
+        0.6227,
+        0.619,
+        0.6081,
+        0.5861,
+        0.5971,
+        0.6117,
+        0.6117,
+        0.6007
+      ],
+      "pd_macro_f1": [
+        0.5564,
+        0.6078,
+        0.6014,
+        0.6079,
+        0.613,
+        0.6064,
+        0.597,
+        0.5869,
+        0.5791,
+        0.5825,
+        0.5994,
+        0.5959,
+        0.5806
+      ],
+      "pd_masked_f1": [
+        0.6559,
+        0.6784,
+        0.6834,
+        0.6766,
+        0.6686,
+        0.664,
+        0.6561,
+        0.6441,
+        0.6621,
+        0.6607,
+        0.6788,
+        0.6789,
+        0.6671
+      ],
+      "multi_acc": [
+        0.9206,
+        0.9448,
+        0.94,
+        0.9491,
+        0.9436,
+        0.9429,
+        0.9417,
+        0.9421,
+        0.9374,
+        0.9376,
+        0.9355,
+        0.9314,
+        0.9307
+      ],
+      "multi_macro_f1": [
+        0.8129,
+        0.8552,
+        0.8458,
+        0.8515,
+        0.8573,
+        0.8567,
+        0.8538,
+        0.8496,
+        0.837,
+        0.8388,
+        0.8449,
+        0.8366,
+        0.8363
+      ],
+      "multi_masked_f1": [
+        0.8572,
+        0.8867,
+        0.8903,
+        0.8864,
+        0.8907,
+        0.8887,
+        0.8899,
+        0.8847,
+        0.882,
+        0.8806,
+        0.8866,
+        0.8851,
+        0.8845
+      ]
+    }
+  },
+  "calibration": {
+    "ece_raw": 0.0386,
+    "brier_raw": 0.0703,
+    "ece_calibrated": 0.0222,
+    "brier_calibrated": 0.0732
+  },
+  "macro_roc_auc_multifield": 0.9946,
+  "plantdoc_test": {
+    "samples": 273,
+    "stage2_only_acc": 0.6484,
+    "stage2_only_macro_f1": 0.6344,
+    "fusion_10pct_acc": 0.6484,
+    "fusion_10pct_macro_f1": 0.6344,
+    "crop_masked_acc": 0.7106,
+    "crop_masked_macro_f1": 0.6989,
+    "gate_070": {
+      "threshold": 0.7,
+      "accepted_accuracy": 0.7231,
+      "escalation_rate_pct": 11.36,
+      "coverage_pct": 88.64
+    }
+  },
+  "multifield_test": {
+    "samples": 4183,
+    "unmasked_acc": 0.9563,
+    "unmasked_macro_f1": 0.8802,
+    "crop_masked_acc": 0.9646,
+    "crop_masked_macro_f1": 0.9001,
+    "gate_070": {
+      "threshold": 0.7,
+      "accepted_accuracy": 0.969,
+      "escalation_rate_pct": 1.27,
+      "coverage_pct": 98.73
+    }
+  },
+  "fusion_ablation": [
+    {
+      "yolo_weight": 0.0,
+      "accuracy": 0.6484,
+      "macro_f1": 0.6344
+    },
+    {
+      "yolo_weight": 0.05,
+      "accuracy": 0.6484,
+      "macro_f1": 0.6344
+    },
+    {
+      "yolo_weight": 0.1,
+      "accuracy": 0.6484,
+      "macro_f1": 0.6344
+    },
+    {
+      "yolo_weight": 0.15,
+      "accuracy": 0.6484,
+      "macro_f1": 0.6342
+    },
+    {
+      "yolo_weight": 0.2,
+      "accuracy": 0.6484,
+      "macro_f1": 0.6342
+    },
+    {
+      "yolo_weight": 0.25,
+      "accuracy": 0.6484,
+      "macro_f1": 0.6349
+    }
+  ],
+  "plantdoc_gate_sweep": [
+    {
+      "threshold": 0.4,
+      "accepted_accuracy": 0.7132,
+      "escalation_rate_pct": 0.37,
+      "coverage_pct": 99.63
+    },
+    {
+      "threshold": 0.5,
+      "accepted_accuracy": 0.7165,
+      "escalation_rate_pct": 4.4,
+      "coverage_pct": 95.6
+    },
+    {
+      "threshold": 0.6,
+      "accepted_accuracy": 0.7176,
+      "escalation_rate_pct": 6.59,
+      "coverage_pct": 93.41
+    },
+    {
+      "threshold": 0.65,
+      "accepted_accuracy": 0.7189,
+      "escalation_rate_pct": 8.79,
+      "coverage_pct": 91.21
+    },
+    {
+      "threshold": 0.7,
+      "accepted_accuracy": 0.7231,
+      "escalation_rate_pct": 11.36,
+      "coverage_pct": 88.64
+    },
+    {
+      "threshold": 0.75,
+      "accepted_accuracy": 0.7319,
+      "escalation_rate_pct": 13.92,
+      "coverage_pct": 86.08
+    },
+    {
+      "threshold": 0.8,
+      "accepted_accuracy": 0.7368,
+      "escalation_rate_pct": 16.48,
+      "coverage_pct": 83.52
+    },
+    {
+      "threshold": 0.85,
+      "accepted_accuracy": 0.7488,
+      "escalation_rate_pct": 22.71,
+      "coverage_pct": 77.29
+    },
+    {
+      "threshold": 0.9,
+      "accepted_accuracy": 0.7668,
+      "escalation_rate_pct": 29.3,
+      "coverage_pct": 70.7
+    },
+    {
+      "threshold": 0.95,
+      "accepted_accuracy": 0.7898,
+      "escalation_rate_pct": 35.53,
+      "coverage_pct": 64.47
+    }
+  ],
+  "multifield_gate_sweep": [
+    {
+      "threshold": 0.4,
+      "accepted_accuracy": 0.9648,
+      "escalation_rate_pct": 0.02,
+      "coverage_pct": 99.98
+    },
+    {
+      "threshold": 0.5,
+      "accepted_accuracy": 0.9662,
+      "escalation_rate_pct": 0.33,
+      "coverage_pct": 99.67
+    },
+    {
+      "threshold": 0.6,
+      "accepted_accuracy": 0.9677,
+      "escalation_rate_pct": 0.79,
+      "coverage_pct": 99.21
+    },
+    {
+      "threshold": 0.65,
+      "accepted_accuracy": 0.9684,
+      "escalation_rate_pct": 1.03,
+      "coverage_pct": 98.97
+    },
+    {
+      "threshold": 0.7,
+      "accepted_accuracy": 0.969,
+      "escalation_rate_pct": 1.27,
+      "coverage_pct": 98.73
+    },
+    {
+      "threshold": 0.75,
+      "accepted_accuracy": 0.9708,
+      "escalation_rate_pct": 1.63,
+      "coverage_pct": 98.37
+    },
+    {
+      "threshold": 0.8,
+      "accepted_accuracy": 0.9732,
+      "escalation_rate_pct": 2.01,
+      "coverage_pct": 97.99
+    },
+    {
+      "threshold": 0.85,
+      "accepted_accuracy": 0.9756,
+      "escalation_rate_pct": 2.82,
+      "coverage_pct": 97.18
+    },
+    {
+      "threshold": 0.9,
+      "accepted_accuracy": 0.9789,
+      "escalation_rate_pct": 3.71,
+      "coverage_pct": 96.29
+    },
+    {
+      "threshold": 0.95,
+      "accepted_accuracy": 0.9827,
+      "escalation_rate_pct": 4.78,
+      "coverage_pct": 95.22
+    }
+  ],
+  "per_source_metrics": {
+    "apple_fds": {
+      "label": "AppleScabFDs (LatHort Latvia)",
+      "samples": 42,
+      "classes": 2,
+      "unmasked_acc": 0.9286,
+      "unmasked_macro_f1": 0.9181,
+      "crop_masked_acc": 0.9286,
+      "crop_masked_macro_f1": 0.9181
+    },
+    "eth_pep": {
+      "label": "Hawassa Univ. Hot Pepper (Ethiopia)",
+      "samples": 16,
+      "classes": 2,
+      "unmasked_acc": 1.0,
+      "unmasked_macro_f1": 1.0,
+      "crop_masked_acc": 1.0,
+      "crop_masked_macro_f1": 1.0
+    },
+    "eth_wheat": {
+      "label": "Bread Wheat Stripe Rust (Ethiopia)",
+      "samples": 56,
+      "classes": 3,
+      "unmasked_acc": 0.9821,
+      "unmasked_macro_f1": 0.981,
+      "crop_masked_acc": 0.9821,
+      "crop_masked_macro_f1": 0.981
+    },
+    "ke_coffee": {
+      "label": "JMuBEN/JMuBEN2 Arabica Coffee (Kenya)",
+      "samples": 1050,
+      "classes": 5,
+      "unmasked_acc": 1.0,
+      "unmasked_macro_f1": 1.0,
+      "crop_masked_acc": 1.0,
+      "crop_masked_macro_f1": 1.0
+    },
+    "pd": {
+      "label": "PlantDoc (IIT Delhi)",
+      "samples": 273,
+      "classes": 18,
+      "unmasked_acc": 0.6484,
+      "unmasked_macro_f1": 0.6344,
+      "crop_masked_acc": 0.7106,
+      "crop_masked_macro_f1": 0.6989
+    },
+    "peru_pot": {
+      "label": "Cajamarca Potato Late Blight (Peru)",
+      "samples": 68,
+      "classes": 2,
+      "unmasked_acc": 1.0,
+      "unmasked_macro_f1": 1.0,
+      "crop_masked_acc": 1.0,
+      "crop_masked_macro_f1": 1.0
+    },
+    "tom24": {
+      "label": "TOM2024 Raw (WASCAL W. Africa)",
+      "samples": 276,
+      "classes": 6,
+      "unmasked_acc": 0.971,
+      "unmasked_macro_f1": 0.9609,
+      "crop_masked_acc": 0.9783,
+      "crop_masked_macro_f1": 0.972
+    },
+    "tz_bean": {
+      "label": "Common Beans Imagery (Tanzania)",
+      "samples": 630,
+      "classes": 3,
+      "unmasked_acc": 0.9984,
+      "unmasked_macro_f1": 0.9992,
+      "crop_masked_acc": 1.0,
+      "crop_masked_macro_f1": 1.0
+    },
+    "tz_pot": {
+      "label": "Irish Potato Imagery (Tanzania)",
+      "samples": 839,
+      "classes": 3,
+      "unmasked_acc": 0.9964,
+      "unmasked_macro_f1": 0.9964,
+      "crop_masked_acc": 0.9964,
+      "crop_masked_macro_f1": 0.9964
+    },
+    "ug_bean": {
+      "label": "Makerere ibean (Uganda)",
+      "samples": 180,
+      "classes": 3,
+      "unmasked_acc": 0.9944,
+      "unmasked_macro_f1": 0.9944,
+      "crop_masked_acc": 0.9944,
+      "crop_masked_macro_f1": 0.9944
+    },
+    "yr19_wheat": {
+      "label": "Yellow-Rust-19 (Turkey Min. Ag.)",
+      "samples": 336,
+      "classes": 2,
+      "unmasked_acc": 0.7917,
+      "unmasked_macro_f1": 0.8222,
+      "crop_masked_acc": 0.8363,
+      "crop_masked_macro_f1": 0.8363
+    },
+    "zn_maize": {
+      "label": "Zenodo Maize 12609449",
+      "samples": 417,
+      "classes": 4,
+      "unmasked_acc": 1.0,
+      "unmasked_macro_f1": 1.0,
+      "crop_masked_acc": 1.0,
+      "crop_masked_macro_f1": 1.0
+    }
+  }
+}

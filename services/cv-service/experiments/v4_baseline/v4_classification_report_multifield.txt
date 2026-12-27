@@ -1,0 +1,38 @@
+                               precision    recall  f1-score   support
+
+       Apple_Cedar_Apple_Rust       0.83      0.91      0.87        11
+                Apple_Healthy       0.85      0.96      0.90        23
+                   Apple_Scab       0.97      0.88      0.93        42
+       Bean_Angular_Leaf_Spot       1.00      1.00      1.00        60
+             Bean_Anthracnose       1.00      1.00      1.00       210
+                 Bean_Healthy       1.00      1.00      1.00       269
+                    Bean_Rust       1.00      1.00      1.00       271
+            Coffee_Cercospora       1.00      1.00      1.00       210
+               Coffee_Healthy       1.00      1.00      1.00       210
+             Coffee_Leaf_Rust       1.00      1.00      1.00       210
+                 Coffee_Miner       1.00      1.00      1.00       210
+                 Coffee_Phoma       1.00      1.00      1.00       210
+                  Corn_Blight       0.97      0.96      0.96       140
+             Corn_Common_Rust       0.99      0.98      0.99       130
+          Corn_Gray_Leaf_Spot       0.95      0.97      0.96       110
+                 Corn_Healthy       0.99      0.99      0.99       180
+        Pepper_Bacterial_Spot       1.00      0.96      0.98        23
+               Pepper_Healthy       0.95      1.00      0.97        19
+          Potato_Early_Blight       0.99      0.96      0.97       297
+               Potato_Healthy       1.00      1.00      1.00       310
+           Potato_Late_Blight       0.96      0.99      0.98       325
+        Tomato_Bacterial_Spot       0.55      0.43      0.48        14
+          Tomato_Early_Blight       0.86      0.88      0.87        58
+               Tomato_Healthy       0.92      0.99      0.96       136
+           Tomato_Late_Blight       0.88      0.84      0.86        25
+             Tomato_Leaf_Mold       0.55      0.60      0.57        10
+          Tomato_Mosaic_Virus       0.88      0.45      0.60        31
+    Tomato_Septoria_Leaf_Spot       0.63      0.74      0.68        23
+Tomato_Yellow_Leaf_Curl_Virus       0.59      0.67      0.63        24
+                Wheat_Healthy       0.85      0.85      0.85       182
+               Wheat_Septoria       1.00      0.92      0.96        13
+            Wheat_Stripe_Rust       0.85      0.86      0.86       197
+
+                     accuracy                           0.96      4183
+                    macro avg       0.91      0.90      0.90      4183
+                 weighted avg       0.97      0.96      0.96      4183
