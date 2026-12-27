@@ -40,6 +40,28 @@ def search_text_chunks(
     )
 
 
+@router.post("/search/text-to-image", response_model=SearchResponse)
+def search_images_by_text_route(
+    payload: TextSearchRequest,
+    db: Session = Depends(get_db),
+    pipeline: RagPipelineOrchestrator = Depends(get_pipeline),
+) -> SearchResponse:
+    hits = pipeline.retriever.search_images_by_text(
+        db,
+        payload.query,
+        crop=payload.crop,
+        disease=payload.disease,
+        document_id=payload.document_id,
+        top_k=payload.top_k,
+    )
+    return SearchResponse(
+        query=payload.query,
+        backend=pipeline.image_embedder.active_backend,
+        is_fallback=pipeline.image_embedder.is_fallback,
+        results=hits,
+    )
+
+
 @router.post("/search/image", response_model=SearchResponse)
 async def search_similar_images(
     image: UploadFile = File(...),

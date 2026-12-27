@@ -95,25 +95,34 @@ class MultimodalRetrievalService:
         hit: VectorSearchHit,
         images_by_id: Dict[str, ExtractedImageRecord],
         docs_by_id: Dict[str, DocumentRecord],
+        *,
+        retrieval_method: Optional[str] = None,
     ) -> RetrievedImage:
         meta = hit.metadata
         doc_id = str(meta.get("document_id", ""))
         doc = docs_by_id.get(doc_id)
         rec = images_by_id.get(hit.id)
+        disease_val = (rec.verified_disease_label if rec and rec.verified_disease_label else None) or (
+            str(meta["disease"]) if meta.get("disease") else None
+        )
         return RetrievedImage(
             image_id=hit.id,
             document_id=doc_id,
-            document_title=doc.title if doc else str(meta.get("original_pdf_filename", "Unknown Document")),
+            document_title=doc.title if doc else str(meta.get("source_document") or meta.get("original_pdf_filename", "Unknown Document")),
             crop=str(meta.get("crop", doc.crop if doc else "unknown")),
             page_number=int(meta.get("page_number", rec.page_number if rec else 1)),
-            caption=(rec.original_caption if rec else str(meta.get("original_caption", ""))) or "No caption available",
+            caption=(rec.original_caption if rec else str(meta.get("caption") or meta.get("original_caption", ""))) or "No caption available",
             ai_description=rec.ai_description if rec else "",
             verified_disease_label=rec.verified_disease_label if rec else None,
             is_verified=bool(rec.is_verified) if rec else False,
             image_path=rec.image_path if rec else str(meta.get("image_path", "")),
-            related_text=(rec.nearby_text[:280] if rec else hit.document[:280]),
+            related_text=(rec.nearby_text[:280] if rec else str(meta.get("nearby_text") or hit.document)[:280]),
             score=hit.score,
             thumbnail_url=f"/api/v1/assets/images/{hit.id}",
+            figure_number=(rec.figure_number if rec else None) or (str(meta["figure_number"]) if meta.get("figure_number") else None),
+            disease=disease_val,
+            retrieval_method=retrieval_method,
+            embedding_model=str(meta.get("image_embedding_model") or meta.get("embedding_model") or self.image_embedder.model_identifier),
         )
 
     def _load_lookups(
@@ -250,7 +259,8 @@ class MultimodalRetrievalService:
         doc_ids = {str(h.metadata.get("document_id", "")) for h in hits}
         img_ids = {h.id for h in hits}
         docs_by_id, images_by_id = self._load_lookups(db, doc_ids, img_ids)
-        return [self._hit_to_image(h, images_by_id, docs_by_id) for h in hits]
+        method = f"{self.image_embedder.active_backend}_image_to_image"
+        return [self._hit_to_image(h, images_by_id, docs_by_id, retrieval_method=method) for h in hits]
 
     def search_images_by_text(
         self,
@@ -278,7 +288,8 @@ class MultimodalRetrievalService:
         doc_ids = {str(h.metadata.get("document_id", "")) for h in hits}
         img_ids = {h.id for h in hits}
         docs_by_id, images_by_id = self._load_lookups(db, doc_ids, img_ids)
-        return [self._hit_to_image(h, images_by_id, docs_by_id) for h in hits]
+        method = f"{self.image_embedder.active_backend}_text_to_image"
+        return [self._hit_to_image(h, images_by_id, docs_by_id, retrieval_method=method) for h in hits]
 
     def find_related_images_for_chunks(
         self,
@@ -287,6 +298,7 @@ class MultimodalRetrievalService:
         *,
         top_k: int = 3,
         detected_diseases: Optional[List[str]] = None,
+        deduplicate_captions: bool = True,
     ) -> List[RetrievedImage]:
         """
         Strictly pair retrieved chunks ONLY with images that genuinely belong to them:
@@ -358,7 +370,7 @@ class MultimodalRetrievalService:
         seen_cap_pages: set[Tuple[str, int, str]] = set()
         for _priority, assoc_score, im in matched:
             cap_key = (im.document_id, im.page_number, (im.original_caption or "").strip().lower())
-            if cap_key[2] and cap_key in seen_cap_pages:
+            if deduplicate_captions and cap_key[2] and cap_key in seen_cap_pages:
                 continue
             seen_cap_pages.add(cap_key)
             doc = docs_by_id.get(im.document_id)
@@ -377,6 +389,10 @@ class MultimodalRetrievalService:
                     related_text=im.nearby_text[:280],
                     score=assoc_score,
                     thumbnail_url=f"/api/v1/assets/images/{im.id}",
+                    figure_number=im.figure_number,
+                    disease=im.verified_disease_label,
+                    retrieval_method="chunk_figure_link",
+                    embedding_model=im.embedding_model,
                 )
             )
             if len(results) >= top_k:
@@ -535,24 +551,82 @@ class MultimodalRetrievalService:
 
         final_chunks = reranked[:top_k]
 
-        # 7. Attach matching figures only when requested (avoid wasted SQL queries when include_images=False!)
+        # 7. Attach matching figures using rank-based RRF fusion of SigLIP visual rank + metadata figure-link rank
         if include_images and not retrieved_images:
-            if clean_q and self.image_embedder.supports_text_to_image:
-                retrieved_images = self.search_images_by_text(
+            from app.services.query_understanding import detect_diseases_in_text
+
+            img_limit = min(5, top_k)
+            vis_candidates: List[RetrievedImage] = []
+            # Use SigLIP text-to-image for English queries; for non-English queries ('am'/'om'/'mixed')
+            # bridge through the multilingual BGE-M3 retrieved chunks & captions instead.
+            if clean_q and self.image_embedder.supports_text_to_image and (qa is None or qa.language == "en"):
+                raw_vis = self.search_images_by_text(
                     db,
                     clean_q,
                     crop=crop,
                     disease=disease,
                     document_id=document_id,
-                    top_k=min(3, top_k),
+                    top_k=max(top_k * 2, 10),
                 )
-            if not retrieved_images and final_chunks:
-                retrieved_images = self.find_related_images_for_chunks(
+                wanted_dis = {d.lower() for d in (qa.detected_diseases if qa else [])}
+                if wanted_dis:
+                    filtered_vis: List[RetrievedImage] = []
+                    for im in raw_vis:
+                        im_dis = {
+                            d.lower()
+                            for d in detect_diseases_in_text(f"{im.caption or ''} {im.verified_disease_label or ''} {im.disease or ''}")
+                        }
+                        if im_dis and not (wanted_dis & im_dis):
+                            continue
+                        filtered_vis.append(im)
+                    vis_candidates = filtered_vis
+                else:
+                    vis_candidates = raw_vis
+
+            link_candidates: List[RetrievedImage] = []
+            if final_chunks:
+                link_candidates = self.find_related_images_for_chunks(
                     db,
                     final_chunks,
-                    top_k=min(3, top_k),
+                    top_k=max(top_k * 2, 10),
                     detected_diseases=qa.detected_diseases if qa else None,
+                    deduplicate_captions=False if vis_candidates else True,
                 )
+
+            if vis_candidates and link_candidates:
+                # Pure rank-based RRF (never mixes raw SigLIP cosine with metadata association score!)
+                link_w, vis_w = 0.65, 0.35
+                rrf_img_scores: Dict[str, float] = {}
+                img_map: Dict[str, RetrievedImage] = {}
+                in_vis: set[str] = set()
+                in_link: set[str] = set()
+
+                for rank, im in enumerate(link_candidates, start=1):
+                    rrf_img_scores[im.image_id] = rrf_img_scores.get(im.image_id, 0.0) + (link_w / (k + rank))
+                    img_map.setdefault(im.image_id, im)
+                    in_link.add(im.image_id)
+                for rank, im in enumerate(vis_candidates, start=1):
+                    rrf_img_scores[im.image_id] = rrf_img_scores.get(im.image_id, 0.0) + (vis_w / (k + rank))
+                    img_map.setdefault(im.image_id, im)
+                    in_vis.add(im.image_id)
+
+                max_possible = (link_w + vis_w) / (k + 1)
+                fused_imgs = sorted(img_map.values(), key=lambda x: rrf_img_scores[x.image_id], reverse=True)
+                retrieved_images = []
+                for im in fused_imgs[:img_limit]:
+                    if im.image_id in in_vis and im.image_id in in_link:
+                        method = "hybrid_rrf_siglip_and_figure_link"
+                    elif im.image_id in in_vis:
+                        method = im.retrieval_method or "siglip_text_to_image"
+                    else:
+                        method = im.retrieval_method or "chunk_figure_link"
+                    norm_score = round(min(1.0, rrf_img_scores[im.image_id] / max_possible), 4)
+                    retrieved_images.append(im.model_copy(update={"score": norm_score, "retrieval_method": method}))
+            elif vis_candidates:
+                retrieved_images = vis_candidates[:img_limit]
+            else:
+                retrieved_images = link_candidates[:img_limit]
+
             counts["image_hits"] = len(retrieved_images)
 
         return final_chunks, retrieved_images, counts

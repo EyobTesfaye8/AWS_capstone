@@ -41,13 +41,44 @@ class ImageEmbeddingService:
         if self.requested_backend == "local_fallback":
             return
         try:
-            import torch  # type: ignore[import-not-found]  # noqa: F401
+            import torch  # type: ignore[import-not-found]
             from transformers import AutoModel, AutoProcessor  # type: ignore[import-not-found]
 
-            self._processor = AutoProcessor.from_pretrained(self.model_name)
-            self._model = AutoModel.from_pretrained(self.model_name)
+            is_local_dir = Path(self.model_name).exists()
+            try:
+                self._processor = AutoProcessor.from_pretrained(self.model_name, local_files_only=True)
+                self._model = AutoModel.from_pretrained(
+                    self.model_name,
+                    low_cpu_mem_usage=True,
+                    dtype=torch.float32,
+                    local_files_only=True,
+                )
+            except Exception:
+                if is_local_dir:
+                    raise
+                self._processor = AutoProcessor.from_pretrained(self.model_name)
+                self._model = AutoModel.from_pretrained(
+                    self.model_name,
+                    low_cpu_mem_usage=True,
+                    dtype=torch.float32,
+                )
             self._model.eval()
-            self._dimensions = int(getattr(self._model.config, "projection_dim", 768))
+            # Determine actual projected embedding dimension directly from loaded model config/output
+            cfg = self._model.config
+            proj_dim = getattr(cfg, "projection_dim", None)
+            if not proj_dim:
+                vis_cfg = getattr(cfg, "vision_config", None)
+                txt_cfg = getattr(cfg, "text_config", None)
+                proj_dim = getattr(vis_cfg, "hidden_size", None) or getattr(txt_cfg, "hidden_size", None) or 768
+            # Verify via a single minimal dummy tensor forward pass when possible
+            try:
+                inputs = self._processor(text=["plant leaf"], padding="max_length", truncation=True, return_tensors="pt")
+                with torch.no_grad():
+                    feat = self._extract_feature_tensor(self._model.get_text_features(**inputs))
+                proj_dim = int(feat.shape[-1])
+            except Exception as dim_exc:
+                logger.debug("Could not probe live SigLIP text feature dim (%s); using config dim %s", dim_exc, proj_dim)
+            self._dimensions = int(proj_dim)
             self._active_backend = "siglip" if "siglip" in self.model_name.lower() else "clip"
             self._is_fallback = False
             logger.info("Loaded real image embedding model: %s (%d-d)", self.model_name, self._dimensions)
@@ -62,6 +93,15 @@ class ImageEmbeddingService:
             self._processor = None
             self._active_backend = "local-visual-histogram-fallback"
             self._is_fallback = True
+
+    @staticmethod
+    def _extract_feature_tensor(output):
+        """Handle both raw torch.Tensor and transformers v5 BaseModelOutputWithPooling outputs."""
+        if hasattr(output, "pooler_output") and output.pooler_output is not None:
+            return output.pooler_output
+        if hasattr(output, "last_hidden_state") and output.last_hidden_state is not None:
+            return output.last_hidden_state[:, 0]
+        return output
 
     @property
     def active_backend(self) -> str:
@@ -81,7 +121,7 @@ class ImageEmbeddingService:
 
     @property
     def model_identifier(self) -> str:
-        return self.model_name if not self._is_fallback else FALLBACK_IMAGE_MODEL_ID
+        return self.model_name.replace("\\", "/") if not self._is_fallback else FALLBACK_IMAGE_MODEL_ID
 
     @property
     def reported_model_name(self) -> str:
@@ -154,7 +194,7 @@ class ImageEmbeddingService:
     def embed_image_path(self, image_path: Path | str) -> List[float]:
         return self.embed_image_paths([image_path])[0]
 
-    def embed_image_paths(self, paths: List[Path | str], batch_size: int = 16) -> List[List[float]]:
+    def embed_image_paths(self, paths: List[Path | str], batch_size: int = 1) -> List[List[float]]:
         if not paths:
             return []
         if self._model is not None and self._processor is not None and not self._is_fallback:
@@ -162,17 +202,18 @@ class ImageEmbeddingService:
             from PIL import Image  # type: ignore[import-not-found]
 
             results: List[List[float]] = []
-            for start in range(0, len(paths), batch_size):
-                batch_paths = paths[start : start + batch_size]
+            step = max(1, batch_size)
+            for start in range(0, len(paths), step):
+                batch_paths = paths[start : start + step]
                 imgs = []
                 for p in batch_paths:
                     with Image.open(p) as im:
                         imgs.append(im.convert("RGB").copy())
                 inputs = self._processor(images=imgs, return_tensors="pt")
                 with torch.no_grad():
-                    features = self._model.get_image_features(**inputs)
-                    features = features / features.norm(p=2, dim=-1, keepdim=True)
-                arr = features.cpu().numpy().astype(np.float32)
+                    features = self._extract_feature_tensor(self._model.get_image_features(**inputs))
+                    features = features / features.norm(p=2, dim=-1, keepdim=True).clamp(min=1e-12)
+                arr = features.float().cpu().numpy().astype(np.float32)
                 results.extend(v.tolist() for v in arr)
             return results
         return [self._fallback_embed_array(self._load_rgb_array(p)) for p in paths]
@@ -187,9 +228,9 @@ class ImageEmbeddingService:
             padding = "max_length" if self._active_backend == "siglip" else True
             inputs = self._processor(text=[text.strip()], padding=padding, truncation=True, return_tensors="pt")
             with torch.no_grad():
-                features = self._model.get_text_features(**inputs)
-                features = features / features.norm(p=2, dim=-1, keepdim=True)
-            return features[0].cpu().numpy().astype(np.float32).tolist()
+                features = self._extract_feature_tensor(self._model.get_text_features(**inputs))
+                features = features / features.norm(p=2, dim=-1, keepdim=True).clamp(min=1e-12)
+            return features[0].float().cpu().numpy().astype(np.float32).tolist()
         except Exception as exc:
             logger.debug("Text-to-image embedding skipped: %s", exc)
             return None

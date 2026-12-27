@@ -408,18 +408,25 @@ class RagPipelineOrchestrator:
                     metadatas=[
                         {
                             "document_id": im.document_id,
+                            "image_id": im.image_id,
                             "original_pdf_filename": im.original_pdf_filename,
+                            "original_filename": im.original_pdf_filename,
+                            "source_document": doc.title or im.original_pdf_filename,
                             "page_number": im.page_number,
                             "image_path": im.image_path,
                             "crop": im.crop,
                             "figure_number": im.figure_number or "",
                             "original_caption": im.original_caption[:400],
+                            "caption": im.original_caption[:400],
+                            "nearby_text": im.nearby_text[:600],
                             "disease": doc.disease or "",
                             "extraction_method": im.extraction_method,
                             "is_verified": False,
                             "embedding_model": self.image_embedder.model_identifier,
+                            "image_embedding_model": self.image_embedder.model_identifier,
+                            "embedding_dimension": len(emb),
                         }
-                        for im in extracted_images
+                        for im, emb in zip(extracted_images, image_embeddings)
                     ],
                 )
 

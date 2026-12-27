@@ -41,6 +41,11 @@ class RetrievedImage(BaseModel):
     related_text: str = ""
     score: float
     thumbnail_url: Optional[str] = None
+    # Backward-compatible optional metadata for multimodal provenance
+    figure_number: Optional[str] = None
+    disease: Optional[str] = None
+    retrieval_method: Optional[str] = None
+    embedding_model: Optional[str] = None
 
 
 class RagQueryResponse(BaseModel):
