@@ -34,6 +34,12 @@ def health_check(pipeline: RagPipelineOrchestrator = Depends(get_pipeline)) -> d
             "provider": pipeline.ocr_service.active_provider,
             "available": pipeline.ocr_service.is_available,
         },
+        "retrieval": {
+            "bm25_enabled": settings.enable_bm25,
+            "reranker_backend": pipeline.reranker.active_backend,
+            "reranker_is_fallback": pipeline.reranker.is_fallback,
+            "exclude_references": settings.exclude_references_from_search,
+        },
         "vlm_configured": pipeline.caption_service.is_configured,
         "llm_provider": settings.llm_provider,
     }

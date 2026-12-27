@@ -67,6 +67,9 @@ def admin_knowledge_base_stats(
     payload["disease_distribution"] = [{"disease": k, "count": v} for k, v in sorted(disease_dist.items())]
     payload["ocr_provider"] = pipeline.ocr_service.active_provider
     payload["ocr_available"] = pipeline.ocr_service.is_available
+    payload["bm25_enabled"] = get_settings().enable_bm25
+    payload["reranker_backend"] = pipeline.reranker.active_backend
+    payload["reranker_is_fallback"] = pipeline.reranker.is_fallback
     payload["vlm_configured"] = pipeline.caption_service.is_configured
     payload["llm_provider"] = get_settings().llm_provider
     return payload
@@ -116,10 +119,9 @@ def admin_rebuild_embeddings(
     pipeline: RagPipelineOrchestrator = Depends(get_pipeline),
     _auth: None = Depends(require_admin_access),
 ) -> dict:
-    """Re-run full indexing and embedding generation across all stored PDFs."""
+    """Re-run full indexing and embedding generation across all stored PDFs without wiping live KB upfront."""
     docs = db.query(DocumentRecord).all()
     for doc in docs:
-        pipeline.vector_store.delete_document(doc.id)
         doc.status = "PROCESSING"
         doc.current_stage = "embedding_generation"
         doc.progress_percent = 15

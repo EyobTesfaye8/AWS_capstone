@@ -96,11 +96,11 @@ async def rag_image_query(
 ) -> RagQueryResponse:
     img_path = await _save_query_image(image)
     try:
-        effective_q = question.strip() or f"Visual similarity search for uploaded image: {image.filename or 'plant sample'}"
+        # Never inject synthetic filename text into RRF text retrieval
         return pipeline.answer_query(
             db,
             mode="image",
-            question=effective_q,
+            question=question.strip(),
             image_path=img_path,
             crop=crop,
             disease=disease,

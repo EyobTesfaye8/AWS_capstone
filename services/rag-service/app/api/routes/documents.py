@@ -297,6 +297,8 @@ def update_document_metadata(
     document_id: str,
     payload: DocumentUpdateRequest,
     db: Session = Depends(get_db),
+    pipeline: RagPipelineOrchestrator = Depends(get_pipeline),
+    _auth: None = Depends(require_admin_access),
 ) -> DocumentResponse:
     doc = db.query(DocumentRecord).filter(DocumentRecord.id == document_id).first()
     if not doc:
@@ -308,8 +310,30 @@ def update_document_metadata(
     for key, value in data.items():
         setattr(doc, key, value)
     doc.updated_at = datetime.now(timezone.utc)
+
+    # Keep relational chunk/image metadata AND vector store metadata synchronized
+    vec_updates: dict = {}
+    for field in ("crop", "disease", "document_type", "source_url", "is_ethiopian_source"):
+        if field in data:
+            vec_updates[field] = data[field]
+    if vec_updates:
+        if "crop" in vec_updates:
+            db.query(TextChunkRecord).filter(TextChunkRecord.document_id == document_id).update({"crop": vec_updates["crop"]})
+            db.query(ExtractedImageRecord).filter(ExtractedImageRecord.document_id == document_id).update({"crop": vec_updates["crop"]})
+        if "disease" in vec_updates:
+            db.query(TextChunkRecord).filter(TextChunkRecord.document_id == document_id).update({"disease": vec_updates["disease"]})
+        if "document_type" in vec_updates:
+            db.query(TextChunkRecord).filter(TextChunkRecord.document_id == document_id).update({"document_type": vec_updates["document_type"]})
+        if "source_url" in vec_updates:
+            db.query(TextChunkRecord).filter(TextChunkRecord.document_id == document_id).update({"source_url": vec_updates["source_url"]})
+        if "is_ethiopian_source" in vec_updates:
+            db.query(TextChunkRecord).filter(TextChunkRecord.document_id == document_id).update({"is_ethiopian_source": vec_updates["is_ethiopian_source"]})
+
     db.commit()
     db.refresh(doc)
+    if vec_updates:
+        pipeline.vector_store.update_document_metadata(document_id, vec_updates)
+        pipeline.lexical_index.invalidate()
     return _doc_to_response(doc)
 
 
@@ -325,9 +349,11 @@ def delete_document(
         raise HTTPException(status_code=404, detail=f"Document '{document_id}' not found.")
 
     storage_path = doc.storage_path
-    pipeline.vector_store.delete_document(document_id)
+    # Commit DB deletion first so a failed commit never orphans a doc with deleted vectors
     db.delete(doc)
     db.commit()
+    pipeline.vector_store.delete_document(document_id)
+    pipeline.lexical_index.invalidate()
     remove_document_files(storage_path, document_id)
     return {"deleted": True, "document_id": document_id}
 
@@ -634,6 +660,8 @@ def update_image_review(
     image_id: str,
     payload: ExtractedImageUpdateRequest,
     db: Session = Depends(get_db),
+    pipeline: RagPipelineOrchestrator = Depends(get_pipeline),
+    _auth: None = Depends(require_admin_access),
 ) -> ExtractedImageResponse:
     rec = db.query(ExtractedImageRecord).filter(ExtractedImageRecord.id == image_id).first()
     if not rec:
@@ -646,8 +674,44 @@ def update_image_review(
     if rec.verified_disease_label and payload.is_verified is None:
         rec.is_verified = True
         rec.caption_status = "verified"
+
+    # Sync caption chunk + vector store metadata immediately
+    cap_chunk = db.query(TextChunkRecord).filter(TextChunkRecord.id == f"{image_id}_cap").first()
+    updated_caption_doc = None
+    if cap_chunk:
+        if rec.crop:
+            cap_chunk.crop = rec.crop
+        if rec.verified_disease_label:
+            cap_chunk.disease = rec.verified_disease_label
+            cur_dis = list(cap_chunk.diseases or [])
+            if rec.verified_disease_label not in cur_dis:
+                cur_dis.insert(0, rec.verified_disease_label)
+            cap_chunk.diseases = cur_dis
+        parts = []
+        if rec.figure_number:
+            parts.append(f"[{rec.figure_number}]")
+        if rec.original_caption:
+            parts.append(f"Original Scientific Caption: {rec.original_caption}")
+        if rec.verified_disease_label:
+            parts.append(f"Expert-Verified Label: {rec.verified_disease_label}")
+        if parts:
+            updated_caption_doc = "\n".join(parts)
+            cap_chunk.text = updated_caption_doc
+
     db.commit()
     db.refresh(rec)
+
+    pipeline.vector_store.update_image_metadata(
+        image_id,
+        {
+            "crop": rec.crop,
+            "disease": rec.verified_disease_label or "",
+            "original_caption": (rec.original_caption or "")[:400],
+            "is_verified": bool(rec.is_verified),
+        },
+        document_override=updated_caption_doc,
+    )
+    pipeline.lexical_index.invalidate()
     return ExtractedImageResponse(
         id=rec.id,
         document_id=rec.document_id,

@@ -63,6 +63,18 @@ class RagQueryResponse(BaseModel):
     citations: List[str] = Field(default_factory=list)
     disclaimer: str
     is_mock: bool = False
+    # Rich evidence validation & retrieval diagnostics (backward-compatible optional fields)
+    retrieval_strength: Optional[str] = None
+    support_status: Optional[str] = None
+    evidence_coverage: Optional[float] = None
+    crop_compatible: bool = True
+    mismatch_warning: Optional[str] = None
+    reranker_backend: Optional[str] = None
+    dense_hits_count: int = 0
+    lexical_hits_count: int = 0
+    evidence_reasons: List[str] = Field(default_factory=list)
+    guardrail_warnings: List[str] = Field(default_factory=list)
+    query_analysis: Optional[dict[str, Any]] = None
 
 
 class SearchResponse(BaseModel):
