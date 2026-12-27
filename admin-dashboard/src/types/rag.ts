@@ -268,6 +268,60 @@ export interface RagRetrievedImage {
   related_text: string;
   score: number;
   thumbnail_url?: string;
+  figure_number?: string | null;
+  disease?: string | null;
+  retrieval_method?: string | null;
+  embedding_model?: string | null;
+}
+
+export interface RagQueryAnalysis {
+  language?: string;
+  intent?: string;
+  is_dosage_query?: boolean;
+  detected_crops?: string[];
+  detected_diseases?: string[];
+  scientific_names?: string[];
+  crop_mismatch?: boolean;
+  mismatch_warning?: string | null;
+}
+
+export interface RagHealthResponse {
+  status: string;
+  service: string;
+  environment: string;
+  vector_store: {
+    backend: string;
+    is_fallback: boolean;
+    text_vectors: number;
+    image_vectors: number;
+  };
+  embeddings: {
+    text_backend: string;
+    text_model: string;
+    text_is_fallback: boolean;
+    image_backend: string;
+    image_model: string;
+    image_is_fallback: boolean;
+  };
+  ocr: {
+    provider: string;
+    available: boolean;
+  };
+  retrieval: {
+    bm25_enabled: boolean;
+    reranker_backend: string;
+    reranker_is_fallback: boolean;
+    exclude_references: boolean;
+  };
+  vlm_configured: boolean;
+  llm_provider: string;
+}
+
+export interface TextToImageSearchResponse {
+  query: string;
+  backend: string;
+  is_fallback: boolean;
+  results: RagRetrievedImage[];
 }
 
 export interface RagQueryRequest {
@@ -309,6 +363,7 @@ export interface RagQueryResponse {
   lexical_hits_count?: number;
   evidence_reasons?: string[];
   guardrail_warnings?: string[];
+  query_analysis?: RagQueryAnalysis | null;
 }
 
 export interface AdminUser {

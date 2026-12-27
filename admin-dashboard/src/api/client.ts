@@ -4,7 +4,7 @@ import { loadSettings } from './settingsStorage';
 export const AUTH_TOKEN_KEY = 'farmprint_admin_token';
 
 export const apiClient = axios.create({
-  timeout: 30000,
+  timeout: 60000,
   headers: {
     Accept: 'application/json',
   },

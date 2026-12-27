@@ -72,8 +72,8 @@ export function SettingsPage() {
             <div className="text-xs">
               <p className="font-semibold text-slate-900">Use Mock API Service</p>
               <p className="mt-0.5 text-slate-600">
-                Keep enabled while the FastAPI endpoints in <code className="font-mono">services/rag-service/</code>{' '}
-                are being implemented. Disable to send real Axios requests directly to your backend.
+                Enable only for offline UI testing without the backend. Keep disabled to send live requests
+                to FastAPI (real BGE-M3 + SigLIP + language-aware CrossEncoder).
               </p>
             </div>
           </label>
@@ -187,12 +187,11 @@ export function SettingsPage() {
           <Server className="h-4 w-4 text-brand-700" />
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
-              Proposed FastAPI Backend Endpoint Contracts
+              Live FastAPI Backend Endpoints
             </h2>
             <p className="text-xs text-slate-500">
-              All 10 endpoints are wired in <code className="rounded bg-slate-100 px-1">src/api/ragApi.ts</code>.
-              Currently <code className="rounded bg-slate-100 px-1">services/rag-service/</code>{' '}
-              contains empty placeholder files and needs these routes implemented.
+              All {API_ENDPOINT_DOCS.length} endpoints are implemented and active in{' '}
+              <code className="rounded bg-slate-100 px-1">services/rag-service/</code>.
             </p>
           </div>
         </div>
@@ -228,7 +227,7 @@ export function SettingsPage() {
                   </td>
                   <td className="px-4 py-3 text-slate-600">{ep.purpose}</td>
                   <td className="px-5 py-3 whitespace-nowrap">
-                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800">
                       {ep.backendStatus}
                     </span>
                   </td>

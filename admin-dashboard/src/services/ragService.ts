@@ -1,5 +1,11 @@
 import { apiClient, resolveBackendUrl } from '../api/client';
-import type { CropCategory, RagQueryRequest, RagQueryResponse } from '../types/rag';
+import type {
+  CropCategory,
+  RagHealthResponse,
+  RagQueryRequest,
+  RagQueryResponse,
+  TextToImageSearchResponse,
+} from '../types/rag';
 
 function normalizeResponse(data: RagQueryResponse): RagQueryResponse {
   return {
@@ -12,6 +18,32 @@ function normalizeResponse(data: RagQueryResponse): RagQueryResponse {
 }
 
 export const ragQueryService = {
+  async getHealth(): Promise<RagHealthResponse> {
+    const { data } = await apiClient.get<RagHealthResponse>('/health');
+    return data;
+  },
+
+  async searchTextToImage(request: RagQueryRequest): Promise<TextToImageSearchResponse> {
+    const payload = {
+      query: request.question,
+      crop: request.crop && request.crop !== 'all' ? request.crop : undefined,
+      disease: request.disease || undefined,
+      document_id: request.document_id || undefined,
+      top_k: request.top_k ?? 5,
+    };
+    const { data } = await apiClient.post<TextToImageSearchResponse>(
+      '/api/v1/search/text-to-image',
+      payload,
+    );
+    return {
+      ...data,
+      results: (data.results || []).map((img) => ({
+        ...img,
+        thumbnail_url: resolveBackendUrl(img.thumbnail_url),
+      })),
+    };
+  },
+
   async queryText(request: RagQueryRequest): Promise<RagQueryResponse> {
     const payload = {
       question: request.question,

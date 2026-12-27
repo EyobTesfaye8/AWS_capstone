@@ -203,66 +203,84 @@ export const API_ENDPOINT_DOCS: {
   method: 'GET' | 'POST' | 'DELETE';
   path: string;
   purpose: string;
-  backendStatus: 'Needs FastAPI implementation';
+  backendStatus: 'Live (FastAPI)';
 }[] = [
+  {
+    method: 'GET',
+    path: '/health',
+    purpose: 'Report active embedding models (BGE-M3, SigLIP), reranker, vector store, OCR, and LLM status.',
+    backendStatus: 'Live (FastAPI)',
+  },
   {
     method: 'POST',
     path: '/api/v1/documents/upload',
-    purpose: 'Multipart upload of PDF + metadata, store in crop/type directory, persist in PostgreSQL.',
-    backendStatus: 'Needs FastAPI implementation',
+    purpose: 'Multipart upload of PDF + metadata, store in crop/type directory, persist in DB.',
+    backendStatus: 'Live (FastAPI)',
   },
   {
     method: 'GET',
     path: '/api/v1/documents',
     purpose: 'List knowledge base documents with optional search, crop, type, status, and sort filters.',
-    backendStatus: 'Needs FastAPI implementation',
+    backendStatus: 'Live (FastAPI)',
   },
   {
     method: 'GET',
     path: '/api/v1/documents/{document_id}',
     purpose: 'Fetch full document metadata and processing stats.',
-    backendStatus: 'Needs FastAPI implementation',
+    backendStatus: 'Live (FastAPI)',
   },
   {
     method: 'DELETE',
     path: '/api/v1/documents/{document_id}',
-    purpose: 'Remove PDF file, PostgreSQL record, extracted images, and ChromaDB vectors.',
-    backendStatus: 'Needs FastAPI implementation',
+    purpose: 'Remove PDF file, DB record, extracted images, and vectors.',
+    backendStatus: 'Live (FastAPI)',
   },
   {
     method: 'POST',
     path: '/api/v1/documents/{document_id}/process',
     purpose: 'Trigger or retry the 8-stage multimodal ingestion & embedding pipeline.',
-    backendStatus: 'Needs FastAPI implementation',
+    backendStatus: 'Live (FastAPI)',
   },
   {
     method: 'GET',
     path: '/api/v1/documents/{document_id}/status',
     purpose: 'Poll current pipeline stage, progress percentage, timings, and errors.',
-    backendStatus: 'Needs FastAPI implementation',
+    backendStatus: 'Live (FastAPI)',
   },
   {
     method: 'GET',
-    path: '/api/v1/dashboard/statistics',
+    path: '/api/v1/admin/dashboard/stats',
     purpose: 'Aggregate counts, distributions by crop/type, processing activity, and recent uploads.',
-    backendStatus: 'Needs FastAPI implementation',
+    backendStatus: 'Live (FastAPI)',
   },
   {
     method: 'GET',
-    path: '/api/v1/vectorstore/statistics',
-    purpose: 'Report ChromaDB collection sizes, models, dimensions, and sample chunks/metadata.',
-    backendStatus: 'Needs FastAPI implementation',
+    path: '/api/v1/admin/knowledge-base/stats',
+    purpose: 'Report vector collection sizes, active models, dimensions, and sample chunks/metadata.',
+    backendStatus: 'Live (FastAPI)',
   },
   {
     method: 'POST',
     path: '/api/v1/rag/query',
-    purpose: 'Run text-based multimodal retrieval and grounded answer generation.',
-    backendStatus: 'Needs FastAPI implementation',
+    purpose: 'Run multilingual BGE-M3 + BM25 + language-aware CrossEncoder + hybrid RRF image retrieval.',
+    backendStatus: 'Live (FastAPI)',
   },
   {
     method: 'POST',
-    path: '/api/v1/rag/query-image',
-    purpose: 'Run CLIP/SigLIP image-based retrieval against agricultural_images and related text.',
-    backendStatus: 'Needs FastAPI implementation',
+    path: '/api/v1/rag/image-query',
+    purpose: 'Run SigLIP image-to-image search + caption-bridge text retrieval.',
+    backendStatus: 'Live (FastAPI)',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/rag/multimodal-query',
+    purpose: 'Run combined text + plant image RRF retrieval with safety guardrails.',
+    backendStatus: 'Live (FastAPI)',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/search/text-to-image',
+    purpose: 'Direct SigLIP shared-space text-to-image search returning matching PDF figures.',
+    backendStatus: 'Live (FastAPI)',
   },
 ];

@@ -214,9 +214,22 @@ export function VectorDatabasePage() {
                   </p>
                 </div>
               </div>
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                {col.distance_metric.toUpperCase()}
-              </span>
+              <div className="flex items-center gap-1.5">
+                {col.is_fallback !== undefined && (
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                      col.is_fallback
+                        ? 'border-amber-200 bg-amber-50 text-amber-800'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    }`}
+                  >
+                    {col.is_fallback ? 'FALLBACK' : 'REAL'}
+                  </span>
+                )}
+                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                  {col.distance_metric.toUpperCase()}
+                </span>
+              </div>
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-xs sm:grid-cols-4">
