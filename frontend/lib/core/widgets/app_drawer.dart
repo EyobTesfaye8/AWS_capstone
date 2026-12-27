@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../features/auth/presentation/providers/auth_provider.dart';
+import '../../features/triage/presentation/providers/triage_provider.dart';
 import '../constants/app_constants.dart';
 import '../theme/app_colors.dart';
 
@@ -14,7 +15,15 @@ class AppDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final triage = context.watch<TriageProvider>();
     final role = auth.role;
+    final triageBadge = !role.canAccessTriage
+        ? null
+        : (triage.hasLoaded
+            ? (triage.openEscalationCount > 0
+                ? '${triage.openEscalationCount}'
+                : null)
+            : (auth.isDemoMode ? '2' : null));
 
     return Drawer(
       width: 280,
@@ -104,7 +113,7 @@ class AppDrawer extends StatelessWidget {
                   _DrawerTile(
                     icon: Icons.inbox_outlined,
                     label: 'Expert Triage',
-                    badge: role.canAccessTriage && auth.isDemoMode ? '3' : null,
+                    badge: triageBadge,
                     selected: activeRoute == '/triage',
                     onTap: () => _push(context, '/triage'),
                   ),

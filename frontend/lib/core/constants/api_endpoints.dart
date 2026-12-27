@@ -30,10 +30,17 @@ class ApiEndpoints {
   static const String riskAlerts = '/analytics/risk-alerts';
   static const String systemMetrics = '/analytics/system-metrics';
 
+  // Health (root origin, outside /api/v1)
+  static const String healthLive = '/health/live';
+  static const String healthReady = '/health/ready';
+
   // Knowledge base
   static const String protocols = '/knowledge/protocols';
   static const String knowledgeDocuments = '/knowledge/documents';
+  static String knowledgeDocumentById(String documentId) =>
+      '/knowledge/documents/$documentId';
 
   // Admin users
   static const String users = '/users';
+  static String userById(String userId) => '/users/$userId';
 }

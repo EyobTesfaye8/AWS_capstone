@@ -9,7 +9,7 @@ class AuthInterceptor extends Interceptor {
   });
 
   final SecureStorageService storage;
-  final void Function()? onUnauthorized;
+  final void Function(String? errorCode)? onUnauthorized;
 
   @override
   Future<void> onRequest(
@@ -25,10 +25,18 @@ class AuthInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
-    if (err.response?.statusCode == 401 &&
-        !err.requestOptions.path.contains('/auth/login') &&
-        !err.requestOptions.path.contains('/auth/register')) {
-      onUnauthorized?.call();
+    final status = err.response?.statusCode;
+    final path = err.requestOptions.path;
+    final isPublicAuthCall = path.contains('/auth/login') ||
+        path.contains('/auth/register') ||
+        path.contains('/auth/logout');
+    if (status == 401 && !isPublicAuthCall) {
+      String? code;
+      final data = err.response?.data;
+      if (data is Map && data['error'] is Map) {
+        code = (data['error'] as Map)['code']?.toString();
+      }
+      onUnauthorized?.call(code ?? 'UNAUTHORIZED');
     }
     handler.next(err);
   }

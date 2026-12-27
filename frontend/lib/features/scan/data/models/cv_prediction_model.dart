@@ -9,13 +9,13 @@ class CvPredictionModel {
   final String label;
   final String category;
   final double confidence;
-  final List<int> bbox;
+  final List<double> bbox;
 
   factory CvPredictionModel.fromJson(Map<String, dynamic> json) {
     final rawBox = json['bbox'];
     final box = rawBox is List
-        ? rawBox.map((e) => (e as num).round()).toList()
-        : const <int>[];
+        ? rawBox.map((e) => (e as num).toDouble()).toList()
+        : const <double>[];
     return CvPredictionModel(
       label: json['label']?.toString() ?? 'unknown',
       category: json['category']?.toString() ?? 'unknown',

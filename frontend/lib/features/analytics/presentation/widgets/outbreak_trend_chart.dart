@@ -19,18 +19,16 @@ class OutbreakTrendChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final totalSpots = <FlSpot>[];
-    final diagnosedSpots = <FlSpot>[];
     double maxY = 4;
 
     for (var i = 0; i < points.length; i++) {
       final count = points[i].count.toDouble();
-      final diag = (count * 0.68).roundToDouble();
       totalSpots.add(FlSpot(i.toDouble(), count));
-      diagnosedSpots.add(FlSpot(i.toDouble(), diag));
       if (count > maxY) maxY = count;
     }
 
     final chartMaxY = (maxY + 2).ceilToDouble();
+    final yInterval = (chartMaxY / 4).ceilToDouble().clamp(1.0, 10000.0);
 
     return Container(
       width: double.infinity,
@@ -53,7 +51,7 @@ class OutbreakTrendChart extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           const Text(
-            'Crop scans and diagnoses over time',
+            'Reported crop scans over time',
             style: TextStyle(fontSize: 12.5, color: AppColors.muted),
           ),
           const SizedBox(height: 12),
@@ -116,7 +114,6 @@ class OutbreakTrendChart extends StatelessWidget {
             spacing: 16,
             children: [
               _LegendDot(color: AppColors.primary, label: 'Total scans'),
-              _LegendDot(color: AppColors.chartSecondary, label: 'Diagnosed'),
             ],
           ),
           const SizedBox(height: 18),
@@ -140,7 +137,7 @@ class OutbreakTrendChart extends StatelessWidget {
                   gridData: FlGridData(
                     show: true,
                     drawVerticalLine: false,
-                    horizontalInterval: 2,
+                    horizontalInterval: yInterval,
                     getDrawingHorizontalLine: (_) => const FlLine(
                       color: AppColors.border,
                       strokeWidth: 1,
@@ -158,8 +155,8 @@ class OutbreakTrendChart extends StatelessWidget {
                     leftTitles: AxisTitles(
                       sideTitles: SideTitles(
                         showTitles: true,
-                        reservedSize: 28,
-                        interval: 2,
+                        reservedSize: 32,
+                        interval: yInterval,
                         getTitlesWidget: (value, _) => Text(
                           value.toInt().toString(),
                           style: const TextStyle(
@@ -211,14 +208,6 @@ class OutbreakTrendChart extends StatelessWidget {
                           ],
                         ),
                       ),
-                    ),
-                    LineChartBarData(
-                      spots: diagnosedSpots,
-                      isCurved: false,
-                      color: AppColors.chartSecondary,
-                      barWidth: 1.8,
-                      dashArray: const [5, 5],
-                      dotData: const FlDotData(show: false),
                     ),
                   ],
                 ),

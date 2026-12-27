@@ -34,6 +34,8 @@ class _ScanHistoryScreenState extends State<ScanHistoryScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      final auth = context.read<AuthProvider>();
+      if (!auth.isDemoMode && !auth.role.isFarmer) return;
       final farmProvider = context.read<FarmProvider>();
       final historyProvider = context.read<HistoryProvider>();
       if (!farmProvider.hasLoaded) farmProvider.loadFarms();
@@ -47,6 +49,47 @@ class _ScanHistoryScreenState extends State<ScanHistoryScreen> {
     final farmProvider = context.watch<FarmProvider>();
     final historyProvider = context.watch<HistoryProvider>();
     final selectedFarm = farmProvider.selectedFarm;
+
+    if (!auth.isDemoMode && !auth.role.isFarmer) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+        children: [
+          const Text(
+            'Scan History',
+            style: TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
+              letterSpacing: -0.8,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Personal scan history (`/api/v1/scans`) is restricted to Farmer accounts.',
+                  style: TextStyle(fontSize: 13.5, color: AppColors.ink, height: 1.45),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: () => context.push('/triage'),
+                  icon: const Icon(Icons.inbox_outlined, size: 18),
+                  label: const Text('Open Expert Triage Queue'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
 
     final filtered = historyProvider.scansForFarm(
       selectedFarm?.id,
@@ -228,6 +271,21 @@ class _ScanHistoryScreenState extends State<ScanHistoryScreen> {
               ],
             ),
           ),
+          if (historyProvider.hasMore) ...[
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: historyProvider.isLoadingMore
+                  ? null
+                  : historyProvider.loadMoreScans,
+              child: historyProvider.isLoadingMore
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Load more scans'),
+            ),
+          ],
         ],
       ),
     );

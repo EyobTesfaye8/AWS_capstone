@@ -10,7 +10,7 @@ class BoundingBoxSpec {
     required this.confidence,
   });
 
-  final List<int> bbox;
+  final List<double> bbox;
   final String label;
   final double confidence;
 }

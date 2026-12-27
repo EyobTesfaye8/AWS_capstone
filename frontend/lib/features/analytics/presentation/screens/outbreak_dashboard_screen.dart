@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/widgets/demo_mode_banner.dart';
@@ -95,27 +96,27 @@ class _OutbreakDashboardScreenState extends State<OutbreakDashboardScreen> {
             children: [
               _FilterChipDropdown(
                 value: provider.selectedRegion,
-                options: const [
-                  'All regions',
-                  'Nashik, Maharashtra',
-                  'Pune, Maharashtra',
-                ],
+                options: {
+                  ...provider.availableRegions,
+                  if (provider.isDemoData) ...[
+                    'Nashik, Maharashtra',
+                    'Pune, Maharashtra',
+                  ],
+                }.toList(),
                 onChanged: provider.setRegion,
               ),
               _FilterChipDropdown(
                 value: provider.selectedCrop,
-                options: const ['All crops', 'Tomato', 'Maize'],
+                options: {
+                  'All crops',
+                  ...AppConstants.commonCrops.map(DateFormatter.titleCase),
+                  provider.selectedCrop,
+                }.toList(),
                 onChanged: provider.setCrop,
               ),
               _FilterChipDropdown(
                 value: provider.selectedCondition,
-                options: const [
-                  'All conditions',
-                  'Early blight',
-                  'Common rust',
-                  'Healthy crop',
-                  'Uncertain symptoms',
-                ],
+                options: provider.availableConditions,
                 onChanged: provider.setCondition,
               ),
             ],

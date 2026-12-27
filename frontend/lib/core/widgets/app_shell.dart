@@ -2,10 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../features/admin/presentation/providers/admin_provider.dart';
+import '../../features/analytics/presentation/providers/analytics_provider.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/farms/presentation/providers/farm_provider.dart';
 import '../../features/history/presentation/providers/history_provider.dart';
+import '../../features/knowledge_base/presentation/providers/knowledge_provider.dart';
 import '../../features/notifications/presentation/providers/notifications_provider.dart';
+import '../../features/qa_chat/presentation/providers/chat_provider.dart';
+import '../../features/triage/presentation/providers/triage_provider.dart';
 import '../constants/roles.dart';
 import '../theme/app_colors.dart';
 import 'app_drawer.dart';
@@ -155,6 +160,17 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
                           context.read<FarmProvider>().resetForSessionChange();
                           context
                               .read<HistoryProvider>()
+                              .resetForSessionChange();
+                          context.read<ChatProvider>().resetForSessionChange();
+                          context
+                              .read<AnalyticsProvider>()
+                              .resetForSessionChange();
+                          context
+                              .read<TriageProvider>()
+                              .resetForSessionChange();
+                          context.read<AdminProvider>().resetForSessionChange();
+                          context
+                              .read<KnowledgeProvider>()
                               .resetForSessionChange();
                           context.go('/login');
                         }

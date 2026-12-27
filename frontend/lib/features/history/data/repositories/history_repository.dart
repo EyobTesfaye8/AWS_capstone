@@ -2,6 +2,7 @@ import '../../../../core/config/app_config.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/pagination_meta.dart';
 import '../../../scan/data/models/citation_model.dart';
 import '../../../scan/data/models/scan_result_model.dart';
 import '../../../scan/data/models/treatment_plan_model.dart';
@@ -165,32 +166,98 @@ class HistoryRepository {
   Future<List<ScanResultModel>> fetchScans({
     String? farmId,
     String? status,
+    bool? needsExpertEscalation,
+    String? cropType,
+    DateTime? from,
+    DateTime? to,
+  }) async {
+    final result = await fetchScansPage(
+      farmId: farmId,
+      status: status,
+      needsExpertEscalation: needsExpertEscalation,
+      cropType: cropType,
+      from: from,
+      to: to,
+      page: 1,
+      limit: 100,
+    );
+    return result.items;
+  }
+
+  Future<PaginatedResult<ScanResultModel>> fetchScansPage({
+    String? farmId,
+    String? status,
+    bool? needsExpertEscalation,
+    String? cropType,
+    DateTime? from,
+    DateTime? to,
+    int page = 1,
+    int limit = 20,
   }) async {
     if (config.demoMode) {
-      return initialDemoScans();
+      final demo = initialDemoScans().where((scan) {
+        if (farmId != null && farmId.isNotEmpty && scan.farmId != farmId) {
+          return false;
+        }
+        if (status != null && status.isNotEmpty && scan.status != status) {
+          return false;
+        }
+        if (needsExpertEscalation != null &&
+            scan.needsExpertEscalation != needsExpertEscalation) {
+          return false;
+        }
+        return true;
+      }).toList();
+      return PaginatedResult(
+        items: demo,
+        pagination: PaginationMeta(
+          page: 1,
+          limit: demo.isEmpty ? limit : demo.length,
+          total: demo.length,
+          totalPages: 1,
+        ),
+      );
     }
-    final endpoint = (farmId != null && farmId.isNotEmpty)
+
+    final useFarmScoped = farmId != null && farmId.isNotEmpty;
+    final endpoint = useFarmScoped
         ? ApiEndpoints.farmScans(farmId)
         : ApiEndpoints.scans;
     final response = await apiClient.get(
       endpoint,
       queryParameters: {
-        'page': 1,
-        'limit': 100,
+        'page': page,
+        'limit': limit,
+        if (!useFarmScoped && farmId != null && farmId.isNotEmpty)
+          'farm_id': farmId,
         if (status != null && status.isNotEmpty) 'status': status,
+        if (needsExpertEscalation != null)
+          'needs_expert_escalation': needsExpertEscalation.toString(),
+        if (cropType != null && cropType.trim().isNotEmpty)
+          'crop_type': cropType.trim().toLowerCase(),
+        if (from != null) 'from': from.toUtc().toIso8601String(),
+        if (to != null) 'to': to.toUtc().toIso8601String(),
       },
     );
     final raw = response['data'];
-    if (raw is List) {
-      return raw
-          .whereType<Map<String, dynamic>>()
-          .map(ScanResultModel.fromJson)
-          .toList();
-    }
-    return const [];
+    final items = raw is List
+        ? raw
+            .whereType<Map<String, dynamic>>()
+            .map(ScanResultModel.fromJson)
+            .toList()
+        : const <ScanResultModel>[];
+    final pagination = PaginationMeta.fromJson(
+      response['pagination'] as Map<String, dynamic>?,
+    );
+    return PaginatedResult(items: items, pagination: pagination);
   }
 
   Future<ScanResultModel> fetchScanDetail(String scanId) async {
+    if (config.demoMode) {
+      for (final s in initialDemoScans()) {
+        if (s.id == scanId) return s;
+      }
+    }
     final response = await apiClient.get(ApiEndpoints.scanById(scanId));
     final data = (response['data'] as Map<String, dynamic>?) ?? response;
     return ScanResultModel.fromJson(data);

@@ -110,6 +110,17 @@ class AuthRepository {
       return demoUser(role: demoRole);
     }
 
+    try {
+      final response = await apiClient.get(ApiEndpoints.me);
+      final data = (response['data'] as Map<String, dynamic>?) ?? response;
+      return UserModel.fromJson(data);
+    } catch (_) {
+      await storage.clearToken();
+      return null;
+    }
+  }
+
+  Future<UserModel> fetchCurrentUser() async {
     final response = await apiClient.get(ApiEndpoints.me);
     final data = (response['data'] as Map<String, dynamic>?) ?? response;
     return UserModel.fromJson(data);
@@ -120,7 +131,7 @@ class AuthRepository {
       try {
         await apiClient.post(ApiEndpoints.logout);
       } catch (_) {
-        // Always discard local token even if server is unreachable.
+        // Always discard local token even if server is unreachable or returns 401.
       }
     }
     await storage.clearToken();

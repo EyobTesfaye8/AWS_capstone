@@ -6,10 +6,12 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/widgets/demo_mode_banner.dart';
 import '../../../../core/widgets/status_pill.dart';
+import '../../../admin/presentation/providers/admin_provider.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../farms/presentation/providers/farm_provider.dart';
 import '../../../history/presentation/providers/history_provider.dart';
 import '../../../scan/data/models/scan_result_model.dart';
+import '../../../triage/presentation/providers/triage_provider.dart';
 
 class HomeDashboardScreen extends StatefulWidget {
   const HomeDashboardScreen({super.key});
@@ -25,13 +27,29 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadData());
   }
 
-  Future<void> _loadData() async {
+  Future<void> _loadData({bool force = false}) async {
+    final auth = context.read<AuthProvider>();
     final farmProvider = context.read<FarmProvider>();
     final historyProvider = context.read<HistoryProvider>();
-    await Future.wait([
-      if (!farmProvider.hasLoaded) farmProvider.loadFarms(),
-      if (!historyProvider.hasLoaded) historyProvider.loadScans(),
-    ]);
+    final triageProvider = context.read<TriageProvider>();
+    final adminProvider = context.read<AdminProvider>();
+
+    if (auth.role.isFarmer || auth.isDemoMode) {
+      await Future.wait([
+        if (force || !farmProvider.hasLoaded)
+          farmProvider.loadFarms(force: force),
+        if (force || !historyProvider.hasLoaded)
+          historyProvider.loadScans(force: force),
+      ]);
+    } else if (auth.role.canAccessTriage) {
+      await Future.wait([
+        if (force || !triageProvider.hasLoaded)
+          triageProvider.loadCases(force: force),
+        if (auth.role.canAccessAdmin &&
+            (force || adminProvider.metrics == null))
+          adminProvider.loadDashboard(),
+      ]);
+    }
   }
 
   @override
@@ -39,6 +57,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
     final auth = context.watch<AuthProvider>();
     final farmProvider = context.watch<FarmProvider>();
     final historyProvider = context.watch<HistoryProvider>();
+    final triageProvider = context.watch<TriageProvider>();
     final role = auth.role;
     final farms = farmProvider.farms;
     final recentScans = historyProvider.scansForFarm(null).take(3).toList();
@@ -46,12 +65,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
 
     return RefreshIndicator(
       color: AppColors.primary,
-      onRefresh: () async {
-        await Future.wait([
-          farmProvider.loadFarms(force: true),
-          historyProvider.loadScans(force: true),
-        ]);
-      },
+      onRefresh: () => _loadData(force: true),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
         children: [
@@ -181,111 +195,149 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
           ),
 
           const SizedBox(height: 24),
-          _SectionTitle(
-            title: 'Your workspace',
-            subtitle: farms.isEmpty
-                ? 'Manage your farm'
-                : '${farms.length} ${farms.length == 1 ? 'farm' : 'farms'} · ${historyProvider.scans.length} scans',
-            onTap: () => context.go('/farms'),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.border),
+          if (!role.isFarmer && !auth.isDemoMode) ...[
+            _SectionTitle(
+              title: 'Specialist workspace',
+              subtitle:
+                  '${triageProvider.openEscalationCount} open triage cases',
+              onTap: () => context.push('/triage'),
             ),
-            child: farms.isEmpty
-                ? Column(
-                    children: [
-                      Container(
-                        height: 50,
-                        width: 50,
-                        decoration: BoxDecoration(
-                          color: AppColors.softGreen,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: const Icon(
-                          Icons.landscape_outlined,
-                          color: AppColors.primary,
-                          size: 26,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Your farm workspace',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      const Text(
-                        'Add a farm to organize scans by region, crop, and planting stage.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppColors.muted, fontSize: 12.5),
-                      ),
-                      const SizedBox(height: 14),
-                      OutlinedButton(
-                        onPressed: () => context.go('/farms'),
-                        child: const Text('Explore farms'),
-                      ),
-                    ],
-                  )
-                : Column(
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _StatMiniCard(
-                              label: 'Farms',
-                              value: '${farms.length}',
-                              icon: Icons.warehouse_outlined,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _StatMiniCard(
-                              label: 'Scans',
-                              value: '${historyProvider.scans.length}',
-                              icon: Icons.document_scanner_outlined,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _StatMiniCard(
-                              label: 'In review',
-                              value:
-                                  '${historyProvider.scans.where((s) => s.isEscalated && !s.isResolved).length}',
-                              icon: Icons.pending_actions_outlined,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: () => context.go('/farms'),
-                              child: const Text('Manage farms'),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: FilledButton(
-                              onPressed: () => context.go('/scan'),
-                              child: const Text('New scan'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _StatMiniCard(
+                      label: 'Open triage',
+                      value: '${triageProvider.openEscalationCount}',
+                      icon: Icons.inbox_outlined,
+                    ),
                   ),
-          ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _StatMiniCard(
+                      label: 'Role',
+                      value: role.displayName,
+                      icon: Icons.verified_user_outlined,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ] else ...[
+            _SectionTitle(
+              title: 'Your workspace',
+              subtitle: farms.isEmpty
+                  ? 'Manage your farm'
+                  : '${farms.length} ${farms.length == 1 ? 'farm' : 'farms'} · ${historyProvider.scans.length} scans',
+              onTap: () => context.go('/farms'),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: farms.isEmpty
+                  ? Column(
+                      children: [
+                        Container(
+                          height: 50,
+                          width: 50,
+                          decoration: BoxDecoration(
+                            color: AppColors.softGreen,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: const Icon(
+                            Icons.landscape_outlined,
+                            color: AppColors.primary,
+                            size: 26,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Your farm workspace',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        const Text(
+                          'Add a farm to organize scans by region, crop, and planting stage.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: AppColors.muted, fontSize: 12.5),
+                        ),
+                        const SizedBox(height: 14),
+                        OutlinedButton(
+                          onPressed: () => context.go('/farms'),
+                          child: const Text('Explore farms'),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _StatMiniCard(
+                                label: 'Farms',
+                                value: '${farms.length}',
+                                icon: Icons.warehouse_outlined,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _StatMiniCard(
+                                label: 'Scans',
+                                value: '${historyProvider.scans.length}',
+                                icon: Icons.document_scanner_outlined,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _StatMiniCard(
+                                label: 'In review',
+                                value:
+                                    '${historyProvider.scans.where((s) => s.isEscalated && !s.isResolved).length}',
+                                icon: Icons.pending_actions_outlined,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () => context.go('/farms'),
+                                child: const Text('Manage farms'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: FilledButton(
+                                onPressed: () => context.go('/scan'),
+                                child: const Text('New scan'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+            ),
+          ],
 
           const SizedBox(height: 24),
           _SectionTitle(

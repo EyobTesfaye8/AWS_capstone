@@ -1,6 +1,7 @@
 import '../../../../core/config/app_config.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/pagination_meta.dart';
 import '../models/farm_model.dart';
 
 class FarmRepository {
@@ -41,22 +42,67 @@ class FarmRepository {
     ];
   }
 
-  Future<List<FarmModel>> fetchFarms() async {
+  Future<List<FarmModel>> fetchFarms({
+    String? region,
+    String? cropType,
+  }) async {
+    final result = await fetchFarmsPage(
+      page: 1,
+      limit: 100,
+      region: region,
+      cropType: cropType,
+    );
+    return result.items;
+  }
+
+  Future<PaginatedResult<FarmModel>> fetchFarmsPage({
+    int page = 1,
+    int limit = 20,
+    String? region,
+    String? cropType,
+  }) async {
     if (config.demoMode) {
-      return initialDemoFarms();
+      final demo = initialDemoFarms();
+      return PaginatedResult(
+        items: demo,
+        pagination: PaginationMeta(
+          page: 1,
+          limit: demo.length,
+          total: demo.length,
+          totalPages: 1,
+        ),
+      );
     }
     final response = await apiClient.get(
       ApiEndpoints.farms,
-      queryParameters: {'page': 1, 'limit': 100},
+      queryParameters: {
+        'page': page,
+        'limit': limit,
+        if (region != null && region.trim().isNotEmpty)
+          'region': region.trim().toLowerCase(),
+        if (cropType != null && cropType.trim().isNotEmpty)
+          'crop_type': cropType.trim().toLowerCase(),
+      },
     );
     final raw = response['data'];
-    if (raw is List) {
-      return raw
-          .whereType<Map<String, dynamic>>()
-          .map(FarmModel.fromJson)
-          .toList();
+    final items = raw is List
+        ? raw.whereType<Map<String, dynamic>>().map(FarmModel.fromJson).toList()
+        : const <FarmModel>[];
+    final pagination = PaginationMeta.fromJson(
+      response['pagination'] as Map<String, dynamic>?,
+    );
+    return PaginatedResult(items: items, pagination: pagination);
+  }
+
+  Future<FarmModel> fetchFarmById(String farmId) async {
+    if (config.demoMode) {
+      for (final f in initialDemoFarms()) {
+        if (f.id == farmId) return f;
+      }
     }
-    return const [];
+    final response = await apiClient.get(ApiEndpoints.farmById(farmId));
+    final data = (response['data'] as Map<String, dynamic>?) ?? response;
+    return FarmModel.fromJson(data);
   }
 
   Future<FarmModel> createFarm(FarmModel farm) async {

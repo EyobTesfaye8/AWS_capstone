@@ -19,6 +19,9 @@ enum UserRole {
   bool get canAccessTriage =>
       this == UserRole.agronomist || this == UserRole.admin;
 
+  /// Only agronomists can submit expert reviews; admins have read-only triage access.
+  bool get canSubmitTriageReview => this == UserRole.agronomist;
+
   bool get canSearchProtocols =>
       this == UserRole.agronomist || this == UserRole.admin;
 

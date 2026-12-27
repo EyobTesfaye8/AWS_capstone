@@ -4,9 +4,14 @@ import '../../../../core/theme/app_colors.dart';
 import '../../data/models/treatment_plan_model.dart';
 
 class TreatmentPlanCard extends StatelessWidget {
-  const TreatmentPlanCard({super.key, required this.plan});
+  const TreatmentPlanCard({
+    super.key,
+    required this.plan,
+    this.isEscalated = false,
+  });
 
   final TreatmentPlanModel plan;
+  final bool isEscalated;
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +94,38 @@ class TreatmentPlanCard extends StatelessWidget {
                       fontSize: 12.5,
                       height: 1.4,
                       color: AppColors.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ] else if (plan.withheldReason != null || isEscalated) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.warningBg,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.shield_outlined,
+                    size: 18,
+                    color: AppColors.warningFg,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      plan.withheldReason ??
+                          'Specific dosage & chemical timing are withheld until an agronomist confirms the diagnosis.',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: AppColors.warningFg,
+                      ),
                     ),
                   ),
                 ],

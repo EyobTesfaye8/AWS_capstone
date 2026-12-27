@@ -22,6 +22,8 @@ class _FarmListScreenState extends State<FarmListScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      final auth = context.read<AuthProvider>();
+      if (!auth.isDemoMode && !auth.role.isFarmer) return;
       final provider = context.read<FarmProvider>();
       if (!provider.hasLoaded) {
         provider.loadFarms();
@@ -32,6 +34,35 @@ class _FarmListScreenState extends State<FarmListScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    if (!auth.isDemoMode && !auth.role.isFarmer) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+        children: [
+          const Text(
+            'My Farms',
+            style: TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
+              letterSpacing: -0.8,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: const Text(
+              'Farm management (`/api/v1/farms`) is scoped to Farmer accounts so private field details stay protected.',
+              style: TextStyle(fontSize: 13.5, color: AppColors.ink, height: 1.45),
+            ),
+          ),
+        ],
+      );
+    }
     final farmProvider = context.watch<FarmProvider>();
     final farms = farmProvider.farms;
 
@@ -127,8 +158,25 @@ class _FarmListScreenState extends State<FarmListScreen> {
                 ],
               ),
             )
-          else
+          else ...[
             ...farms.map((farm) => _FarmCard(farm: farm)),
+            if (farmProvider.hasMore)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: OutlinedButton(
+                  onPressed: farmProvider.isLoadingMore
+                      ? null
+                      : farmProvider.loadMoreFarms,
+                  child: farmProvider.isLoadingMore
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Load more farms'),
+                ),
+              ),
+          ],
         ],
       ),
     );

@@ -5,12 +5,15 @@ import 'package:provider/provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/widgets/app_shell.dart';
+import '../../../../core/widgets/error_banner.dart';
+import '../../../../core/widgets/loading_indicator.dart';
 import '../../../../core/widgets/status_pill.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../history/presentation/providers/history_provider.dart';
 import '../../data/models/farm_model.dart';
 import '../providers/farm_provider.dart';
 
-class FarmDetailScreen extends StatelessWidget {
+class FarmDetailScreen extends StatefulWidget {
   const FarmDetailScreen({
     super.key,
     required this.farmId,
@@ -21,31 +24,67 @@ class FarmDetailScreen extends StatelessWidget {
   final FarmModel? initialFarm;
 
   @override
+  State<FarmDetailScreen> createState() => _FarmDetailScreenState();
+}
+
+class _FarmDetailScreenState extends State<FarmDetailScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final auth = context.read<AuthProvider>();
+      final farmProvider = context.read<FarmProvider>();
+      final cached = farmProvider.farmById(widget.farmId) ?? widget.initialFarm;
+      if (cached == null || !auth.isDemoMode) {
+        farmProvider.loadFarmById(widget.farmId);
+      }
+      if (!auth.isDemoMode) {
+        context.read<HistoryProvider>().loadScans(farmId: widget.farmId);
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final farmProvider = context.watch<FarmProvider>();
     final historyProvider = context.watch<HistoryProvider>();
-    final farm = farmProvider.farmById(farmId) ?? initialFarm;
+    final farm = farmProvider.farmById(widget.farmId) ?? widget.initialFarm;
 
     if (farm == null) {
       return Scaffold(
         backgroundColor: AppColors.background,
         appBar: const AppTopBar(title: 'Farm overview', showBackButton: true),
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Farm not found.',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        body: farmProvider.isLoading
+            ? const LoadingIndicator(message: 'Loading farm details...')
+            : Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (farmProvider.error != null) ...[
+                        ErrorBanner(
+                          message: farmProvider.error!,
+                          onRetry: () => farmProvider.loadFarmById(widget.farmId),
+                        ),
+                        const SizedBox(height: 14),
+                      ] else
+                        const Text(
+                          'Farm not found.',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: () => context.go('/farms'),
+                        child: const Text('Back to My Farms'),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () => context.go('/farms'),
-                child: const Text('Back to My Farms'),
-              ),
-            ],
-          ),
-        ),
       );
     }
 

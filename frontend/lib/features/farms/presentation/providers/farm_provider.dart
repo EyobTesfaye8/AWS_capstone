@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../../core/network/pagination_meta.dart';
 import '../../data/models/farm_model.dart';
 import '../../data/repositories/farm_repository.dart';
 
@@ -9,13 +10,20 @@ class FarmProvider extends ChangeNotifier {
   final FarmRepository repository;
 
   List<FarmModel> _farms = [];
+  PaginationMeta? _pagination;
   String? _selectedFarmId;
   bool _isLoading = false;
+  bool _isLoadingMore = false;
   bool _hasLoaded = false;
+  String? _regionFilter;
+  String? _cropFilter;
   String? _error;
 
   List<FarmModel> get farms => List.unmodifiable(_farms);
+  PaginationMeta? get pagination => _pagination;
   bool get isLoading => _isLoading;
+  bool get isLoadingMore => _isLoadingMore;
+  bool get hasMore => _pagination?.hasNextPage ?? false;
   bool get hasLoaded => _hasLoaded;
   String? get error => _error;
 
@@ -39,13 +47,26 @@ class FarmProvider extends ChangeNotifier {
     return null;
   }
 
-  Future<void> loadFarms({bool force = false}) async {
+  Future<void> loadFarms({
+    bool force = false,
+    String? region,
+    String? cropType,
+  }) async {
     if (_hasLoaded && !force && repository.config.demoMode) return;
     _isLoading = true;
     _error = null;
+    _regionFilter = region;
+    _cropFilter = cropType;
     notifyListeners();
     try {
-      _farms = await repository.fetchFarms();
+      final result = await repository.fetchFarmsPage(
+        page: 1,
+        limit: 50,
+        region: region,
+        cropType: cropType,
+      );
+      _farms = result.items;
+      _pagination = result.pagination;
       if (_selectedFarmId != null &&
           !_farms.any((f) => f.id == _selectedFarmId)) {
         _selectedFarmId = _farms.isNotEmpty ? _farms.first.id : null;
@@ -55,6 +76,58 @@ class FarmProvider extends ChangeNotifier {
       _hasLoaded = true;
     } catch (e) {
       _error = e.toString();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadMoreFarms() async {
+    if (_isLoadingMore || !hasMore || _pagination == null) return;
+    _isLoadingMore = true;
+    notifyListeners();
+    try {
+      final nextPage = _pagination!.page + 1;
+      final result = await repository.fetchFarmsPage(
+        page: nextPage,
+        limit: _pagination!.limit,
+        region: _regionFilter,
+        cropType: _cropFilter,
+      );
+      final existingIds = _farms.map((f) => f.id).toSet();
+      _farms = [
+        ..._farms,
+        ...result.items.where((f) => !existingIds.contains(f.id)),
+      ];
+      _pagination = result.pagination;
+    } catch (e) {
+      _error = e.toString();
+    } finally {
+      _isLoadingMore = false;
+      notifyListeners();
+    }
+  }
+
+  Future<FarmModel?> loadFarmById(String farmId) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final farm = await repository.fetchFarmById(farmId);
+      final idx = _farms.indexWhere((f) => f.id == farm.id);
+      if (idx >= 0) {
+        _farms = [
+          ..._farms.sublist(0, idx),
+          farm,
+          ..._farms.sublist(idx + 1),
+        ];
+      } else {
+        _farms = [farm, ..._farms];
+      }
+      return farm;
+    } catch (e) {
+      _error = e.toString();
+      return null;
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -125,8 +198,12 @@ class FarmProvider extends ChangeNotifier {
 
   void resetForSessionChange() {
     _farms = [];
+    _pagination = null;
     _selectedFarmId = null;
     _hasLoaded = false;
+    _isLoadingMore = false;
+    _regionFilter = null;
+    _cropFilter = null;
     _error = null;
     notifyListeners();
   }

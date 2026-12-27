@@ -10,6 +10,8 @@ class AnalyticsBundle {
     required this.frequencies,
     required this.regions,
     required this.alerts,
+    this.totalScans,
+    this.windowDays,
     this.isDemo = false,
   });
 
@@ -17,6 +19,8 @@ class AnalyticsBundle {
   final List<DiseaseFrequencyModel> frequencies;
   final List<RegionRiskSummaryModel> regions;
   final List<RiskAlertModel> alerts;
+  final int? totalScans;
+  final int? windowDays;
   final bool isDemo;
 }
 
@@ -31,41 +35,101 @@ class AnalyticsRepository {
     String? cropType,
     String? condition,
     int days = 30,
+    String? interval,
   }) async {
     if (config.demoMode) {
       return _demoBundle();
     }
 
-    final params = <String, dynamic>{
-      if (region != null && region != 'All regions')
-        'region': region.toLowerCase(),
-      if (cropType != null && cropType != 'All crops')
-        'crop_type': cropType.toLowerCase(),
+    final now = DateTime.now().toUtc();
+    final fromIso = now.subtract(Duration(days: days)).toIso8601String();
+    final toIso = now.toIso8601String();
+    final resolvedInterval =
+        interval ?? (days <= 14 ? 'day' : (days <= 60 ? 'week' : 'month'));
+
+    final hasRegion = region != null && region != 'All regions';
+    final hasCrop = cropType != null && cropType != 'All crops';
+    final hasCondition = condition != null && condition != 'All conditions';
+
+    final trendsParams = <String, dynamic>{
+      'interval': resolvedInterval,
+      'from': fromIso,
+      'to': toIso,
+      if (hasRegion) 'region': region.toLowerCase(),
+      if (hasCrop) 'crop_type': cropType.toLowerCase(),
+      if (hasCondition) 'label': condition,
+    };
+    final frequencyParams = <String, dynamic>{
+      'from': fromIso,
+      'to': toIso,
+      if (hasRegion) 'region': region.toLowerCase(),
+      if (hasCrop) 'crop_type': cropType.toLowerCase(),
+    };
+    final regionsParams = <String, dynamic>{
+      'from': fromIso,
+      'to': toIso,
+      if (hasCrop) 'crop_type': cropType.toLowerCase(),
+    };
+    final alertsParams = <String, dynamic>{
+      'window_days': days.clamp(1, 30),
+      if (hasRegion) 'region': region.toLowerCase(),
     };
 
     final results = await Future.wait([
-      apiClient.get(ApiEndpoints.outbreakTrends, queryParameters: params),
-      apiClient.get(ApiEndpoints.diseaseFrequency, queryParameters: params),
-      apiClient.get(ApiEndpoints.regions, queryParameters: params),
-      apiClient.get(ApiEndpoints.riskAlerts, queryParameters: params),
+      apiClient.get(ApiEndpoints.outbreakTrends, queryParameters: trendsParams),
+      apiClient.get(
+        ApiEndpoints.diseaseFrequency,
+        queryParameters: frequencyParams,
+      ),
+      apiClient.get(ApiEndpoints.regions, queryParameters: regionsParams),
+      apiClient.get(ApiEndpoints.riskAlerts, queryParameters: alertsParams),
     ]);
 
-    List<T> parseList<T>(
+    List<T> parseNestedList<T>(
       Map<String, dynamic> res,
+      String key,
       T Function(Map<String, dynamic>) mapper,
     ) {
       final raw = res['data'];
+      dynamic listCandidate;
       if (raw is List) {
-        return raw.whereType<Map<String, dynamic>>().map(mapper).toList();
+        listCandidate = raw;
+      } else if (raw is Map) {
+        listCandidate = raw[key];
+      }
+      if (listCandidate is List) {
+        return listCandidate
+            .whereType<Map<String, dynamic>>()
+            .map(mapper)
+            .toList();
       }
       return const [];
     }
 
+    final freqData = results[1]['data'];
+    final totalScans = freqData is Map
+        ? (freqData['total_scans'] as num?)?.toInt()
+        : null;
+    final alertsData = results[3]['data'];
+    final windowDays = alertsData is Map
+        ? (alertsData['window_days'] as num?)?.toInt()
+        : null;
+
     return AnalyticsBundle(
-      trends: parseList(results[0], OutbreakTrendModel.fromJson),
-      frequencies: parseList(results[1], DiseaseFrequencyModel.fromJson),
-      regions: parseList(results[2], RegionRiskSummaryModel.fromJson),
-      alerts: parseList(results[3], RiskAlertModel.fromJson),
+      trends: parseNestedList(results[0], 'points', OutbreakTrendModel.fromJson),
+      frequencies: parseNestedList(
+        results[1],
+        'items',
+        DiseaseFrequencyModel.fromJson,
+      ),
+      regions: parseNestedList(
+        results[2],
+        'regions',
+        RegionRiskSummaryModel.fromJson,
+      ),
+      alerts: parseNestedList(results[3], 'alerts', RiskAlertModel.fromJson),
+      totalScans: totalScans,
+      windowDays: windowDays,
       isDemo: false,
     );
   }

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -9,6 +10,11 @@ import '../../../../core/widgets/citation_card.dart';
 import '../../../../core/widgets/confidence_badge.dart';
 import '../../../../core/widgets/demo_mode_banner.dart';
 import '../../../../core/widgets/status_pill.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../farms/presentation/providers/farm_provider.dart';
+import '../../../qa_chat/presentation/providers/chat_provider.dart';
+import '../../../qa_chat/presentation/screens/qa_chat_drawer.dart';
+import '../../../settings/presentation/providers/settings_provider.dart';
 import '../../data/models/scan_result_model.dart';
 import '../widgets/crop_image_preview.dart';
 import '../widgets/treatment_plan_card.dart';
@@ -35,9 +41,24 @@ class DiagnosisResultScreen extends StatelessWidget {
   static const Color background = AppColors.background;
   static const Color muted = AppColors.muted;
 
+  static T? _maybeWatch<T>(BuildContext context) {
+    try {
+      return context.watch<T>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final result = scanResult;
+    final auth = _maybeWatch<AuthProvider>(context);
+    final farmProvider = _maybeWatch<FarmProvider>(context);
+    final settings = _maybeWatch<SettingsProvider>(context);
+    final chatProvider = _maybeWatch<ChatProvider>(context);
+    final resolvedFarmName = result == null
+        ? null
+        : (result.farmName ?? farmProvider?.farmById(result.farmId)?.farmName);
     final effectivePath = imagePath ?? result?.preferredImagePath;
     final effectiveBytes = imageBytes ?? result?.imageBytes;
     final effectiveNotes = (notes ?? result?.farmerNotes)?.trim();
@@ -173,13 +194,13 @@ class DiagnosisResultScreen extends StatelessWidget {
                         color: AppColors.ink,
                       ),
                     ),
-                    if (result.farmName != null ||
+                    if (resolvedFarmName != null ||
                         result.detectedCrop != null) ...[
                       const SizedBox(height: 4),
                       Text(
                         [
-                          if (result.farmName != null) result.farmName!,
-                          if (result.detectedCrop != null) result.detectedCrop!,
+                          ?resolvedFarmName,
+                          ?result.detectedCrop,
                         ].join(' · '),
                         style: const TextStyle(color: muted, fontSize: 13),
                       ),
@@ -194,6 +215,14 @@ class DiagnosisResultScreen extends StatelessWidget {
                 message: result.treatmentPlan?.uncertaintyNotice ??
                     'Confidence is below the automated threshold. Dosage recommendations are withheld pending agronomist review.',
                 reason: result.treatmentPlan?.withheldReason,
+              ),
+            ] else if (result?.treatmentPlan?.uncertaintyNotice != null) ...[
+              const SizedBox(height: 14),
+              _infoCard(
+                Icons.warning_amber_rounded,
+                'Confidence & uncertainty notice',
+                'Advisory note',
+                result!.treatmentPlan!.uncertaintyNotice!,
               ),
             ],
             const SizedBox(height: 20),
@@ -233,11 +262,17 @@ class DiagnosisResultScreen extends StatelessWidget {
               ),
             ] else ...[
               if (result.treatmentPlan != null) ...[
-                TreatmentPlanCard(plan: result.treatmentPlan!),
+                TreatmentPlanCard(
+                  plan: result.treatmentPlan!,
+                  isEscalated: result.isEscalated,
+                ),
                 const SizedBox(height: 12),
               ],
               if (result.weather != null && result.weather!.hasData) ...[
-                WeatherContextCard(weather: result.weather!),
+                WeatherContextCard(
+                  weather: result.weather!,
+                  temperatureUnit: settings?.temperatureUnit ?? 'C',
+                ),
                 const SizedBox(height: 12),
               ],
               if (result.citations.isNotEmpty) ...[
@@ -312,7 +347,22 @@ class DiagnosisResultScreen extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            if (result != null &&
+                !result.isPendingPreview &&
+                chatProvider != null &&
+                (auth == null || auth.role.isFarmer)) ...[
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: OutlinedButton.icon(
+                  onPressed: () => QaChatDrawer.show(context, scan: result),
+                  icon: const Icon(Icons.chat_bubble_outline_rounded, size: 19),
+                  label: const Text('Ask follow-up question'),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               height: 52,

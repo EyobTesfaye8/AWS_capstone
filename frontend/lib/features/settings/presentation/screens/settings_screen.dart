@@ -4,11 +4,17 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/health_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/app_shell.dart';
+import '../../../admin/presentation/providers/admin_provider.dart';
+import '../../../analytics/presentation/providers/analytics_provider.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../farms/presentation/providers/farm_provider.dart';
 import '../../../history/presentation/providers/history_provider.dart';
+import '../../../knowledge_base/presentation/providers/knowledge_provider.dart';
+import '../../../qa_chat/presentation/providers/chat_provider.dart';
+import '../../../triage/presentation/providers/triage_provider.dart';
 import '../providers/settings_provider.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -61,9 +67,20 @@ class SettingsScreen extends StatelessWidget {
                   if (!context.mounted) return;
                   context.read<FarmProvider>().resetForSessionChange();
                   context.read<HistoryProvider>().resetForSessionChange();
-                  await context.read<FarmProvider>().loadFarms(force: true);
-                  if (!context.mounted) return;
-                  await context.read<HistoryProvider>().loadScans(force: true);
+                  context.read<ChatProvider>().resetForSessionChange();
+                  context.read<AnalyticsProvider>().resetForSessionChange();
+                  context.read<TriageProvider>().resetForSessionChange();
+                  context.read<AdminProvider>().resetForSessionChange();
+                  context.read<KnowledgeProvider>().resetForSessionChange();
+                  if (auth.role.isFarmer) {
+                    await context.read<FarmProvider>().loadFarms(force: true);
+                    if (!context.mounted) return;
+                    await context.read<HistoryProvider>().loadScans(force: true);
+                  } else if (auth.role.canAccessRegionalAnalytics) {
+                    await context
+                        .read<AnalyticsProvider>()
+                        .loadRegionalAnalytics();
+                  }
                 },
               ),
               const Divider(height: 16),
@@ -165,6 +182,20 @@ class SettingsScreen extends StatelessWidget {
           _SectionCard(
             title: 'About',
             children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'Check backend health',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                ),
+                subtitle: const Text(
+                  'Verify GET /health/live & GET /health/ready',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+                trailing: const Icon(Icons.health_and_safety_outlined, size: 20),
+                onTap: () => _checkBackendHealth(context),
+              ),
+              const Divider(height: 16),
               const Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -243,6 +274,37 @@ class SettingsScreen extends StatelessWidget {
         context.read<ApiClient>().updateBaseUrl(updated);
       }
     }
+  }
+
+  Future<void> _checkBackendHealth(BuildContext context) async {
+    final health = context.read<HealthService>();
+    String summary;
+    try {
+      final report = await health.checkBackendHealth();
+      final deps = report.dependencies.entries
+          .map((e) => '• ${e.key}: ${e.value}')
+          .join('\n');
+      summary = 'Live: ${report.isLive ? 'ok' : 'down'}\n'
+          'Ready status: ${report.status}'
+          '${report.uptimeSeconds != null ? ' (uptime ${report.uptimeSeconds}s)' : ''}'
+          '${deps.isNotEmpty ? '\n\nDependencies:\n$deps' : ''}';
+    } catch (e) {
+      summary = e.toString();
+    }
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Backend Health Status'),
+        content: Text(summary),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 }
 

@@ -9,7 +9,7 @@ class ApiClient {
   ApiClient({
     required AppConfig config,
     required SecureStorageService storage,
-    void Function()? onUnauthorized,
+    void Function(String? errorCode)? onUnauthorized,
     Dio? dio,
   })  : _config = config,
         _dio = dio ??
@@ -29,6 +29,8 @@ class ApiClient {
   final AppConfig _config;
   final Dio _dio;
 
+  AppConfig get config => _config;
+
   void updateBaseUrl(String baseUrl) {
     _config.apiBaseUrl = baseUrl;
     _dio.options.baseUrl = baseUrl;
@@ -43,7 +45,32 @@ class ApiClient {
         path,
         queryParameters: queryParameters,
       );
-      return _ensureMap(response.data);
+      return _ensureMap(response.data, statusCode: response.statusCode);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  /// Calls an endpoint relative to the server root origin (e.g. `/health/ready`)
+  /// outside the `/api/v1` prefix. Accepts HTTP 503 for `/health/ready` so
+  /// dependency readiness JSON can still be parsed.
+  Future<({int statusCode, Map<String, dynamic> body})> getRootHealth(
+    String path,
+  ) async {
+    final normalizedPath = path.startsWith('/') ? path : '/$path';
+    final url = '${_config.healthBaseUrl}$normalizedPath';
+    try {
+      final response = await _dio.get<dynamic>(
+        url,
+        options: Options(
+          validateStatus: (status) =>
+              status != null && ((status >= 200 && status < 300) || status == 503),
+        ),
+      );
+      return (
+        statusCode: response.statusCode ?? 200,
+        body: _ensureMap(response.data, statusCode: response.statusCode),
+      );
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }
@@ -60,7 +87,7 @@ class ApiClient {
         data: data,
         queryParameters: queryParameters,
       );
-      return _ensureMap(response.data);
+      return _ensureMap(response.data, statusCode: response.statusCode);
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }
@@ -72,7 +99,19 @@ class ApiClient {
   }) async {
     try {
       final response = await _dio.patch<dynamic>(path, data: data);
-      return _ensureMap(response.data);
+      return _ensureMap(response.data, statusCode: response.statusCode);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> put(
+    String path, {
+    Object? data,
+  }) async {
+    try {
+      final response = await _dio.put<dynamic>(path, data: data);
+      return _ensureMap(response.data, statusCode: response.statusCode);
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }
@@ -96,15 +135,37 @@ class ApiClient {
         data: formData,
         options: Options(contentType: 'multipart/form-data'),
       );
-      return _ensureMap(response.data);
+      return _ensureMap(response.data, statusCode: response.statusCode);
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }
   }
 
-  Map<String, dynamic> _ensureMap(dynamic data) {
+  Future<Map<String, dynamic>> putMultipart(
+    String path, {
+    required FormData formData,
+  }) async {
+    try {
+      final response = await _dio.put<dynamic>(
+        path,
+        data: formData,
+        options: Options(contentType: 'multipart/form-data'),
+      );
+      return _ensureMap(response.data, statusCode: response.statusCode);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  Map<String, dynamic> _ensureMap(dynamic data, {int? statusCode}) {
+    if (statusCode == 204 || data == null || (data is String && data.isEmpty)) {
+      return const <String, dynamic>{};
+    }
     if (data is Map<String, dynamic>) {
       return data;
+    }
+    if (data is Map) {
+      return Map<String, dynamic>.from(data);
     }
     return {'data': data};
   }

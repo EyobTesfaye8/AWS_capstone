@@ -181,10 +181,12 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  void handleUnauthorized() {
+  void handleUnauthorized([String? errorCode]) {
     if (_user == null || config.demoMode) return;
     _user = null;
-    _error = 'Your session has expired. Please sign in again.';
+    _error = errorCode == 'TOKEN_EXPIRED'
+        ? 'Your session has expired. Please sign in again.'
+        : 'Your authentication session is no longer valid. Please sign in again.';
     repository.storage.clearToken();
     notifyListeners();
   }

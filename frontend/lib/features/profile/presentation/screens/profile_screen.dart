@@ -6,9 +6,14 @@ import '../../../../core/constants/roles.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/app_shell.dart';
 import '../../../../core/widgets/demo_mode_banner.dart';
+import '../../../admin/presentation/providers/admin_provider.dart';
+import '../../../analytics/presentation/providers/analytics_provider.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../farms/presentation/providers/farm_provider.dart';
 import '../../../history/presentation/providers/history_provider.dart';
+import '../../../knowledge_base/presentation/providers/knowledge_provider.dart';
+import '../../../qa_chat/presentation/providers/chat_provider.dart';
+import '../../../triage/presentation/providers/triage_provider.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -194,6 +199,11 @@ class ProfileScreen extends StatelessWidget {
                     if (context.mounted) {
                       context.read<FarmProvider>().resetForSessionChange();
                       context.read<HistoryProvider>().resetForSessionChange();
+                      context.read<ChatProvider>().resetForSessionChange();
+                      context.read<AnalyticsProvider>().resetForSessionChange();
+                      context.read<TriageProvider>().resetForSessionChange();
+                      context.read<AdminProvider>().resetForSessionChange();
+                      context.read<KnowledgeProvider>().resetForSessionChange();
                       context.go('/login');
                     }
                   },

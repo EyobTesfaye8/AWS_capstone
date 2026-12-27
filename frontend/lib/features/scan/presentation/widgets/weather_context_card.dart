@@ -4,13 +4,25 @@ import '../../../../core/theme/app_colors.dart';
 import '../../data/models/weather_snapshot_model.dart';
 
 class WeatherContextCard extends StatelessWidget {
-  const WeatherContextCard({super.key, required this.weather});
+  const WeatherContextCard({
+    super.key,
+    required this.weather,
+    this.temperatureUnit = 'C',
+  });
 
   final WeatherSnapshotModel weather;
+  final String temperatureUnit;
 
   @override
   Widget build(BuildContext context) {
     if (!weather.hasData) return const SizedBox.shrink();
+
+    final tempValue = weather.temperatureC;
+    final formattedTemp = tempValue == null
+        ? null
+        : temperatureUnit.toUpperCase() == 'F'
+            ? '${((tempValue * 9 / 5) + 32).toStringAsFixed(0)}°F'
+            : '${tempValue.toStringAsFixed(0)}°C';
 
     return Container(
       width: double.infinity,
@@ -50,29 +62,46 @@ class WeatherContextCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 16,
-            runSpacing: 10,
-            children: [
-              if (weather.temperatureC != null)
-                _Metric(
-                  label: 'Temperature',
-                  value: '${weather.temperatureC!.toStringAsFixed(0)}°C',
-                ),
-              if (weather.humidityPct != null)
-                _Metric(
-                  label: 'Humidity',
-                  value: '${weather.humidityPct!.toStringAsFixed(0)}%',
-                ),
-              if (weather.precipitationProbPct != null)
-                _Metric(
-                  label: 'Rain chance',
-                  value: '${weather.precipitationProbPct!.toStringAsFixed(0)}%',
-                ),
-              if (weather.condition != null && weather.condition!.isNotEmpty)
-                _Metric(label: 'Condition', value: weather.condition!),
-            ],
-          ),
+          if (weather.isUnavailable)
+            Text(
+              weather.error?.trim().isNotEmpty == true
+                  ? 'Live weather unavailable (${weather.error}).'
+                  : 'Weather data was unavailable when this scan was recorded.',
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.muted,
+                height: 1.4,
+              ),
+            )
+          else
+            Wrap(
+              spacing: 16,
+              runSpacing: 10,
+              children: [
+                if (formattedTemp != null)
+                  _Metric(
+                    label: 'Temperature',
+                    value: formattedTemp,
+                  ),
+                if (weather.humidityPct != null)
+                  _Metric(
+                    label: 'Humidity',
+                    value: '${weather.humidityPct!.toStringAsFixed(0)}%',
+                  ),
+                if (weather.precipitationProbPct != null)
+                  _Metric(
+                    label: 'Rain chance',
+                    value: '${weather.precipitationProbPct!.toStringAsFixed(0)}%',
+                  ),
+                if (weather.rainfallMmCurrent != null)
+                  _Metric(
+                    label: 'Rainfall',
+                    value: '${weather.rainfallMmCurrent!.toStringAsFixed(1)} mm',
+                  ),
+                if (weather.condition != null && weather.condition!.isNotEmpty)
+                  _Metric(label: 'Condition', value: weather.condition!),
+              ],
+            ),
         ],
       ),
     );

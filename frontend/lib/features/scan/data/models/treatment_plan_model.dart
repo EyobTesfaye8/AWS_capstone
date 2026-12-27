@@ -23,13 +23,20 @@ class TreatmentPlanModel {
       return const [];
     }
 
+    String? cleanOptional(dynamic val) {
+      if (val == null) return null;
+      final str = val.toString().trim();
+      if (str.isEmpty || str.toLowerCase() == 'null') return null;
+      return str;
+    }
+
     return TreatmentPlanModel(
       diagnosisSummary: json['diagnosis_summary']?.toString() ?? '',
       treatmentSteps: toStringList(json['treatment_steps']),
-      dosageAndTiming: json['dosage_and_timing']?.toString(),
+      dosageAndTiming: cleanOptional(json['dosage_and_timing']),
       preventiveMeasures: toStringList(json['preventive_measures']),
-      uncertaintyNotice: json['uncertainty_notice']?.toString(),
-      withheldReason: json['withheld_reason']?.toString(),
+      uncertaintyNotice: cleanOptional(json['uncertainty_notice']),
+      withheldReason: cleanOptional(json['withheld_reason']),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../features/admin/presentation/screens/admin_dashboard_screen.dart';
+import '../../features/admin/presentation/screens/user_management_screen.dart';
 import '../../features/analytics/presentation/screens/outbreak_dashboard_screen.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/auth/presentation/screens/forgot_password_screen.dart';
@@ -18,6 +19,7 @@ import '../../features/farms/presentation/screens/farm_form_screen.dart';
 import '../../features/farms/presentation/screens/farm_list_screen.dart';
 import '../../features/history/presentation/screens/scan_detail_screen.dart';
 import '../../features/history/presentation/screens/scan_history_screen.dart';
+import '../../features/knowledge_base/presentation/screens/document_upload_screen.dart';
 import '../../features/knowledge_base/presentation/screens/protocol_search_screen.dart';
 import '../../features/notifications/presentation/screens/notifications_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
@@ -25,7 +27,9 @@ import '../../features/scan/data/models/scan_result_model.dart';
 import '../../features/scan/presentation/screens/camera_upload_screen.dart';
 import '../../features/settings/presentation/screens/help_support_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
+import '../../features/triage/data/models/expert_review_model.dart';
 import '../../features/triage/presentation/screens/triage_queue_screen.dart';
+import '../../features/triage/presentation/screens/triage_review_screen.dart';
 import '../widgets/app_shell.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -185,12 +189,29 @@ GoRouter createAppRouter(AuthProvider authProvider, {String initialLocation = '/
         builder: (context, state) => const ProtocolSearchScreen(),
       ),
       GoRoute(
+        path: '/knowledge-base/upload',
+        builder: (context, state) => const DocumentUploadScreen(),
+      ),
+      GoRoute(
         path: '/triage',
         builder: (context, state) => const TriageQueueScreen(),
       ),
       GoRoute(
+        path: '/triage/:scanId',
+        builder: (context, state) => TriageReviewScreen(
+          scanId: state.pathParameters['scanId'] ?? '',
+          initialCase: state.extra is TriageCaseModel
+              ? state.extra as TriageCaseModel
+              : null,
+        ),
+      ),
+      GoRoute(
         path: '/admin',
         builder: (context, state) => const AdminDashboardScreen(),
+      ),
+      GoRoute(
+        path: '/admin/users',
+        builder: (context, state) => const UserManagementScreen(),
       ),
     ],
   );

@@ -47,8 +47,11 @@ class _CameraUploadScreenState extends State<CameraUploadScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      final auth = _maybeRead<AuthProvider>(context);
       final farmProvider = _maybeRead<FarmProvider>(context);
-      if (farmProvider != null && !farmProvider.hasLoaded) {
+      if (farmProvider != null &&
+          !farmProvider.hasLoaded &&
+          (auth == null || auth.isDemoMode || auth.role.isFarmer)) {
         farmProvider.loadFarms();
       }
     });
@@ -247,12 +250,15 @@ class _CameraUploadScreenState extends State<CameraUploadScreen> {
     final scanProvider = _maybeWatch<ScanProvider>(context);
     final isDemo = auth?.isDemoMode ?? false;
     final isStandalone = auth == null || scanProvider == null;
+    final canFarmerUpload = isStandalone || isDemo || auth.role.isFarmer;
     final selectedFarm = farmProvider?.selectedFarm;
     final isSubmitting = scanProvider?.isSubmitting ?? false;
     final canSubmit = _selectedImage != null &&
         _validationError == null &&
         !_isPicking &&
-        !isSubmitting;
+        !isSubmitting &&
+        canFarmerUpload &&
+        (isStandalone || isDemo || selectedFarm != null);
 
     final content = SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
@@ -284,6 +290,13 @@ class _CameraUploadScreenState extends State<CameraUploadScreen> {
             ),
           ],
           const SizedBox(height: 18),
+          if (!canFarmerUpload) ...[
+            const SizedBox(height: 12),
+            const ErrorBanner(
+              message:
+                  'Live crop scan uploads require a Farmer account with a registered farm.',
+            ),
+          ],
           if (scanProvider?.error != null) ...[
             ErrorBanner(message: scanProvider!.error!),
             const SizedBox(height: 14),
