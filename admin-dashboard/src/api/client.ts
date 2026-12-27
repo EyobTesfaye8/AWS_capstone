@@ -15,12 +15,28 @@ export const apiClient = axios.create({
 });
 
 export const adminApiClient = axios.create({
-  baseURL: '/api/admin',
+  baseURL: '/api/admin/proxy',
   timeout: 180000,
   withCredentials: true,
   headers: {
     Accept: 'application/json',
   },
+});
+
+// Pass the target FastAPI path via __proxy_path query param so standalone Vite
+// Vercel Serverless Functions work reliably without catch-all/rewrite quirks.
+adminApiClient.interceptors.request.use((config) => {
+  const rawUrl = config.url || '/';
+  const [pathPart, queryPart] = rawUrl.split('?', 2);
+  const normalizedPath = pathPart.startsWith('/') ? pathPart : `/${pathPart}`;
+  const extraParams = queryPart ? Object.fromEntries(new URLSearchParams(queryPart).entries()) : {};
+  config.url = '';
+  config.params = {
+    ...extraParams,
+    ...(config.params || {}),
+    __proxy_path: normalizedPath,
+  };
+  return config;
 });
 
 apiClient.interceptors.request.use((config) => {
