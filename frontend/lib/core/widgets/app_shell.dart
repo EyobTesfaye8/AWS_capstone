@@ -1,0 +1,638 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '../../features/auth/presentation/providers/auth_provider.dart';
+import '../../features/farms/presentation/providers/farm_provider.dart';
+import '../../features/history/presentation/providers/history_provider.dart';
+import '../../features/notifications/presentation/providers/notifications_provider.dart';
+import '../constants/roles.dart';
+import '../theme/app_colors.dart';
+import 'app_drawer.dart';
+
+class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
+  const AppTopBar({
+    super.key,
+    required this.title,
+    this.showBackButton = false,
+  });
+
+  final String title;
+  final bool showBackButton;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(60);
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final notifications = context.watch<NotificationsProvider>();
+    final user = auth.user;
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: SizedBox(
+          height: 60,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(
+              children: [
+                if (showBackButton)
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back_rounded, size: 22),
+                    color: AppColors.ink,
+                    tooltip: 'Back',
+                    onPressed: () {
+                      if (context.canPop()) {
+                        context.pop();
+                      } else {
+                        context.go('/home');
+                      }
+                    },
+                  )
+                else
+                  Builder(
+                    builder: (scaffoldContext) => IconButton(
+                      icon: const Icon(Icons.menu_rounded, size: 23),
+                      color: AppColors.ink,
+                      tooltip: 'Open menu',
+                      onPressed: () => Scaffold.of(scaffoldContext).openDrawer(),
+                    ),
+                  ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                      letterSpacing: -0.2,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                // Notification bell with unread dot
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Material(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(11),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(11),
+                        onTap: () => _showNotificationsPopup(context),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(11),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: const Icon(
+                            Icons.notifications_none_rounded,
+                            size: 20,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (notifications.hasUnread)
+                      Positioned(
+                        top: 7,
+                        right: 8,
+                        child: Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: AppColors.warningDot,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 1),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(width: 8),
+                // Profile avatar menu
+                PopupMenuButton<String>(
+                  tooltip: 'Account menu',
+                  offset: const Offset(0, 48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: AppColors.border),
+                  ),
+                  color: AppColors.surface,
+                  onSelected: (value) async {
+                    switch (value) {
+                      case 'profile':
+                        context.push('/profile');
+                        break;
+                      case 'settings':
+                        context.push('/settings');
+                        break;
+                      case 'help':
+                        context.push('/help');
+                        break;
+                      case 'role_farmer':
+                        await auth.switchDemoRole(UserRole.farmer);
+                        break;
+                      case 'role_agronomist':
+                        await auth.switchDemoRole(UserRole.agronomist);
+                        break;
+                      case 'role_admin':
+                        await auth.switchDemoRole(UserRole.admin);
+                        break;
+                      case 'logout':
+                        await auth.logout();
+                        if (context.mounted) {
+                          context.read<FarmProvider>().resetForSessionChange();
+                          context
+                              .read<HistoryProvider>()
+                              .resetForSessionChange();
+                          context.go('/login');
+                        }
+                        break;
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem<String>(
+                      enabled: false,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user?.name ?? 'Guest User',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${auth.role.displayName}${auth.isDemoMode ? ' · Demo' : ''}',
+                            style: const TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuDivider(),
+                    const PopupMenuItem(
+                      value: 'profile',
+                      child: Row(
+                        children: [
+                          Icon(Icons.person_outline_rounded, size: 18),
+                          SizedBox(width: 10),
+                          Text('Profile'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'settings',
+                      child: Row(
+                        children: [
+                          Icon(Icons.settings_outlined, size: 18),
+                          SizedBox(width: 10),
+                          Text('Settings'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'help',
+                      child: Row(
+                        children: [
+                          Icon(Icons.help_outline_rounded, size: 18),
+                          SizedBox(width: 10),
+                          Text('Help & Support'),
+                        ],
+                      ),
+                    ),
+                    if (auth.isDemoMode) ...[
+                      const PopupMenuDivider(),
+                      const PopupMenuItem<String>(
+                        enabled: false,
+                        height: 28,
+                        child: Text(
+                          'DEMO ROLE PREVIEW',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'role_farmer',
+                        child: Text('Switch to Farmer'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'role_agronomist',
+                        child: Text('Switch to Agronomist'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'role_admin',
+                        child: Text('Switch to Admin'),
+                      ),
+                    ],
+                    const PopupMenuDivider(),
+                    const PopupMenuItem(
+                      value: 'logout',
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.logout_rounded,
+                            size: 18,
+                            color: AppColors.dangerFg,
+                          ),
+                          SizedBox(width: 10),
+                          Text(
+                            'Sign out',
+                            style: TextStyle(color: AppColors.dangerFg),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircleAvatar(
+                          radius: 17,
+                          backgroundColor: AppColors.softGreen,
+                          child: Text(
+                            user?.initials ?? 'AI',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 18,
+                          color: AppColors.muted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showNotificationsPopup(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final provider = dialogContext.watch<NotificationsProvider>();
+        final previewItems = provider.items.take(3).toList();
+
+        return Dialog(
+          backgroundColor: AppColors.surface,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Notifications',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      color: AppColors.muted,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                    ),
+                  ],
+                ),
+                const Divider(height: 16),
+                if (previewItems.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Text(
+                      'No alerts right now.',
+                      style: TextStyle(color: AppColors.muted, fontSize: 13),
+                    ),
+                  )
+                else
+                  ...previewItems.map(
+                    (item) => Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: item.isRead
+                            ? AppColors.background
+                            : AppColors.warningBg,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        item.title,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight:
+                              item.isRead ? FontWeight.w500 : FontWeight.w600,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 4),
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      if (provider.hasUnread)
+                        TextButton(
+                          onPressed: provider.markAllRead,
+                          child: const Text('Mark all read'),
+                        ),
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.of(dialogContext).pop();
+                          context.push('/notifications');
+                        },
+                        icon: const Text('View all'),
+                        label: const Icon(Icons.arrow_forward_rounded, size: 16),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class AppShell extends StatelessWidget {
+  const AppShell({
+    super.key,
+    required this.navigationShell,
+  });
+
+  final StatefulNavigationShell navigationShell;
+
+  static const _tabTitles = [
+    'Home',
+    'My Farms',
+    'New Scan',
+    'Scan History',
+    'Insights',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final index = navigationShell.currentIndex;
+    final auth = context.watch<AuthProvider>();
+    final title = index == 4 && auth.role.canAccessRegionalAnalytics
+        ? 'Outbreak Analytics'
+        : _tabTitles[index.clamp(0, _tabTitles.length - 1)];
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppTopBar(title: title),
+      drawer: AppDrawer(activeRoute: _routeForIndex(index)),
+      body: navigationShell,
+      bottomNavigationBar: _FloatingNavBar(
+        selectedIndex: index,
+        onSelected: (i) => navigationShell.goBranch(
+          i,
+          initialLocation: i == navigationShell.currentIndex,
+        ),
+      ),
+    );
+  }
+
+  String _routeForIndex(int index) {
+    switch (index) {
+      case 0:
+        return '/home';
+      case 1:
+        return '/farms';
+      case 2:
+        return '/scan';
+      case 3:
+        return '/history';
+      case 4:
+        return '/insights';
+      default:
+        return '/home';
+    }
+  }
+}
+
+class _FloatingNavBar extends StatelessWidget {
+  const _FloatingNavBar({
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(color: AppColors.border),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x1626372D),
+              blurRadius: 18,
+              offset: Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            _NavItem(
+              icon: Icons.grid_view_outlined,
+              activeIcon: Icons.grid_view_rounded,
+              label: 'Home',
+              selected: selectedIndex == 0,
+              onTap: () => onSelected(0),
+            ),
+            _NavItem(
+              icon: Icons.warehouse_outlined,
+              activeIcon: Icons.warehouse_rounded,
+              label: 'Farms',
+              selected: selectedIndex == 1,
+              onTap: () => onSelected(1),
+            ),
+            _ScanNavButton(
+              selected: selectedIndex == 2,
+              onTap: () => onSelected(2),
+            ),
+            _NavItem(
+              icon: Icons.history_rounded,
+              activeIcon: Icons.history_rounded,
+              label: 'History',
+              selected: selectedIndex == 3,
+              onTap: () => onSelected(3),
+            ),
+            _NavItem(
+              icon: Icons.show_chart_rounded,
+              activeIcon: Icons.show_chart_rounded,
+              label: 'Insights',
+              selected: selectedIndex == 4,
+              onTap: () => onSelected(4),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  const _NavItem({
+    required this.icon,
+    required this.activeIcon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = selected ? AppColors.primary : AppColors.muted;
+
+    return Expanded(
+      child: Material(
+        color: selected ? AppColors.softGreen : Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 2),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(selected ? activeIcon : icon, size: 20, color: fg),
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: fg,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScanNavButton extends StatelessWidget {
+  const _ScanNavButton({
+    required this.selected,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: Material(
+          color: selected ? AppColors.primaryDark : AppColors.primary,
+          borderRadius: BorderRadius.circular(18),
+          elevation: selected ? 4 : 2,
+          shadowColor: AppColors.primary.withValues(alpha: 0.35),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(18),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 9, horizontal: 2),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.photo_camera_outlined,
+                    size: 20,
+                    color: Colors.white,
+                  ),
+                  SizedBox(height: 3),
+                  Text(
+                    'Scan',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                    maxLines: 1,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
