@@ -21,11 +21,31 @@ const ALLOWED_ROUTES = [
 
 function resolveBackendPath(req) {
   const url = new URL(req.url || '/', 'http://localhost');
-  const stripped = url.pathname.replace(/^\/api\/admin/, '') || '/';
-  if (!stripped.startsWith('/') || stripped.includes('..') || stripped.includes('\\')) {
+  const proxyParam = url.searchParams.get('__proxy_path');
+  let pathname = '';
+
+  if (proxyParam) {
+    pathname = proxyParam.startsWith('/') ? proxyParam : `/${proxyParam}`;
+    url.searchParams.delete('__proxy_path');
+  } else if (url.pathname.startsWith('/api/admin/') && url.pathname !== '/api/admin/proxy') {
+    pathname = url.pathname.replace(/^\/api\/admin/, '') || '/';
+  } else {
     return null;
   }
-  return { pathname: stripped, search: url.search };
+
+  // Decode-check against path traversal and disallow backslash/double-dot sequences.
+  let decoded = pathname;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  if (!pathname.startsWith('/') || decoded.includes('..') || decoded.includes('\\')) {
+    return null;
+  }
+
+  const remainingSearch = url.searchParams.toString();
+  return { pathname, search: remainingSearch ? `?${remainingSearch}` : '' };
 }
 
 export default async function handler(req, res) {
