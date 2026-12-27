@@ -60,7 +60,6 @@ def _make_chunks() -> list[RetrievedChunk]:
 def test_detect_language(text: str, expected: str):
     assert detect_language(text) == expected
 
-
 def test_model_multilingual_classification():
     assert is_english_only_reranker_model("cross-encoder/ms-marco-MiniLM-L-6-v2") is True
     assert is_english_only_reranker_model("BAAI/bge-reranker-base") is True

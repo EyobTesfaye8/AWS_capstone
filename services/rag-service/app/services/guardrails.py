@@ -78,7 +78,7 @@ def validate_evidence(
     else:
         coverage = 1.0 if best_score >= min_confidence_score else 0.0
 
-    # Check if detected diseases appear explicitly in retrieved evidence
+    # Check if detected diseases appear explicitly in retrieved evidence (independent of language!)
     disease_matched = True
     if analysis.detected_diseases:
         combined_norm = normalize_text_for_match(" ".join(f"{c.section} {c.content}" for c in chunks[:5]))
@@ -91,8 +91,27 @@ def validate_evidence(
                 f"Retrieved chunks do not explicitly mention requested disease(s): {', '.join(analysis.detected_diseases)}."
             )
 
-    # Safety gate: never claim sufficient support for prescriptive chemical dosage questions
-    # when retrieved documents contain no explicit verified dosage/interval data.
+    # Check retrieved document crop metadata matches detected crop even when crop_filter='all'
+    crop_meta_matched = True
+    if analysis.detected_crops:
+        chunk_crops = {(c.crop or "").strip().lower() for c in chunks[:5] if (c.crop or "").strip()}
+        if chunk_crops and not (chunk_crops & {cr.lower() for cr in analysis.detected_crops}):
+            crop_meta_matched = False
+            reasons.append(
+                f"Retrieved evidence crop metadata ({', '.join(sorted(chunk_crops))}) does not match "
+                f"requested crop(s): {', '.join(analysis.detected_crops)}."
+            )
+            return EvidenceValidation(
+                evidence_sufficient=False,
+                support_status="crop_mismatch",
+                retrieval_strength="weak",
+                evidence_coverage=coverage,
+                crop_compatible=False,
+                reasons=reasons,
+            )
+
+    # Safety gate (language-independent!): never claim sufficient support for prescriptive chemical
+    # dosage questions when retrieved documents contain no explicit verified dosage/interval data.
     if analysis.is_dosage_query:
         combined_text = "\n".join(c.content for c in chunks[:5])
         if not DOSAGE_PATTERN.search(combined_text):
@@ -110,19 +129,105 @@ def validate_evidence(
                 reasons=reasons,
             )
 
+    lang = (analysis.language or "unknown").lower()
+
+    # Multilingual cross-lingual validation ('am', 'om', 'mixed'):
+    # English token overlap cannot measure cross-lingual similarity against an English corpus,
+    # so combine semantic strength + crop/disease metadata + agricultural domain anchor.
+    # NEVER accept on raw cosine score alone.
+    if lang in {"am", "om", "mixed"}:
+        # Calibrated from live 1024-d BAAI/bge-m3 distributions:
+        # OOS AM/OM noise ceiling ~0.34-0.436; relevant AM/OM hits 0.48-1.00.
+        min_xl_score = max(min_confidence_score, 0.46)
+        min_xl_avg3 = max(min_confidence_score, 0.44)
+        has_ag_signal = bool(getattr(analysis, "has_agricultural_signal", True))
+
+        if not has_ag_signal:
+            reasons.append(
+                "No recognized agricultural crop, disease, or domain signal detected in non-English query."
+            )
+            return EvidenceValidation(
+                evidence_sufficient=False,
+                support_status="insufficient",
+                retrieval_strength="weak",
+                evidence_coverage=coverage,
+                crop_compatible=True,
+                reasons=reasons,
+            )
+
+        if best_score >= max(min_xl_score + 0.14, 0.60) and avg_top3 >= min_xl_avg3 and disease_matched and crop_meta_matched:
+            strength = "strong"
+        elif best_score >= min_xl_score and avg_top3 >= min_xl_avg3 and disease_matched and crop_meta_matched:
+            strength = "moderate"
+        else:
+            strength = "weak"
+
+        sufficient = (
+            (best_score >= min_xl_score)
+            and (avg_top3 >= min_xl_avg3)
+            and disease_matched
+            and crop_meta_matched
+            and has_ag_signal
+        )
+        if not sufficient:
+            if best_score < min_xl_score:
+                reasons.append(
+                    f"Top cross-lingual similarity ({best_score:.2f}) is below threshold ({min_xl_score:.2f})."
+                )
+            elif avg_top3 < min_xl_avg3:
+                reasons.append(
+                    f"Average top-3 cross-lingual similarity ({avg_top3:.2f}) is below threshold ({min_xl_avg3:.2f})."
+                )
+            status = "insufficient"
+        elif coverage >= 0.6 and avg_top3 >= max(min_xl_avg3 + 0.10, 0.55):
+            status = "grounded"
+        else:
+            status = "partial"
+            reasons.append(
+                f"Cross-lingual semantic match ({lang}); lexical overlap ({int(coverage * 100)}%) is naturally low across scripts."
+            )
+
+        return EvidenceValidation(
+            evidence_sufficient=sufficient,
+            support_status=status,
+            retrieval_strength=strength,
+            evidence_coverage=coverage,
+            crop_compatible=True,
+            reasons=reasons,
+        )
+
+    # Unknown language: stay strictly conservative (never relax lexical overlap checks).
+    # English ('en'): preserve exact existing behavior; only allow a low-lexical semantic rescue
+    # when crop/disease/agricultural signal ALL pass AND similarity is exceptionally strong.
+    low_lex_semantic_ok = (
+        lang == "en"
+        and getattr(analysis, "has_agricultural_signal", True)
+        and disease_matched
+        and crop_meta_matched
+        and best_score >= 0.72
+        and avg_top3 >= 0.60
+    )
+
     if best_score >= max(min_confidence_score + 0.2, 0.55) and coverage >= 0.5 and disease_matched:
         strength = "strong"
-    elif best_score >= min_confidence_score and coverage >= 0.25 and disease_matched:
+    elif ((best_score >= min_confidence_score and coverage >= 0.25) or low_lex_semantic_ok) and disease_matched:
         strength = "moderate"
     else:
         strength = "weak"
 
-    sufficient = (best_score >= min_confidence_score) and disease_matched and (coverage >= 0.25 or not q_terms)
+    sufficient = (
+        (best_score >= min_confidence_score)
+        and disease_matched
+        and crop_meta_matched
+        and (coverage >= 0.25 or not q_terms or low_lex_semantic_ok)
+    )
 
     if not sufficient:
         if best_score < min_confidence_score:
             reasons.append(f"Top retrieval relevance ({best_score:.2f}) is below threshold ({min_confidence_score:.2f}).")
-        if q_terms and coverage < 0.25:
+        if lang == "unknown" and coverage < 0.25:
+            reasons.append("Unknown query language; conservative lexical-overlap validation rejected low-overlap evidence.")
+        elif q_terms and coverage < 0.25:
             reasons.append(f"Low query-term coverage ({int(coverage * 100)}%) across retrieved chunks.")
         status = "insufficient"
     elif coverage >= 0.6 and avg_top3 >= min_confidence_score:
