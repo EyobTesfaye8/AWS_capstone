@@ -68,9 +68,7 @@ export const ragQueryService = {
     if (options?.crop && options.crop !== 'all') formData.append('crop', options.crop);
     if (options?.top_k) formData.append('top_k', String(options.top_k));
 
-    const { data } = await apiClient.post<RagQueryResponse>('/api/v1/rag/image-query', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
+    const { data } = await apiClient.post<RagQueryResponse>('/api/v1/rag/image-query', formData);
     return normalizeResponse(data);
   },
 
@@ -86,9 +84,7 @@ export const ragQueryService = {
     if (options?.top_k) formData.append('top_k', String(options.top_k));
     formData.append('prioritize_ethiopian', 'true');
 
-    const { data } = await apiClient.post<RagQueryResponse>('/api/v1/rag/multimodal-query', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
+    const { data } = await apiClient.post<RagQueryResponse>('/api/v1/rag/multimodal-query', formData);
     return normalizeResponse(data);
   },
 };

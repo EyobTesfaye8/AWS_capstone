@@ -1,4 +1,4 @@
-import { apiClient, resolveBackendUrl } from './client';
+import { apiClient, getAdminClient, resolveBackendUrl } from './client';
 import type {
   CropCategory,
   DashboardStatistics,
@@ -34,11 +34,11 @@ export const realRagApi = {
     formData.append('description', payload.description);
     formData.append('auto_process', String(Boolean(payload.auto_process)));
 
-    const { data } = await apiClient.post<DocumentMetadata>(
+    const { data } = await getAdminClient().post<DocumentMetadata>(
       '/api/v1/documents/upload',
       formData,
       {
-        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 180000,
         onUploadProgress: (evt) => {
           if (onProgress && evt.total) {
             onProgress(Math.round((evt.loaded * 100) / evt.total));
@@ -71,7 +71,7 @@ export const realRagApi = {
   },
 
   async deleteDocument(documentId: string): Promise<{ deleted: boolean; document_id: string }> {
-    const { data } = await apiClient.delete<{ deleted: boolean; document_id: string }>(
+    const { data } = await getAdminClient().delete<{ deleted: boolean; document_id: string }>(
       `/api/v1/documents/${encodeURIComponent(documentId)}`,
     );
     return data;
@@ -81,7 +81,7 @@ export const realRagApi = {
     documentId: string,
     options?: { chunk_size?: number; chunk_overlap?: number },
   ): Promise<ProcessingStatusResponse> {
-    const { data } = await apiClient.post<ProcessingStatusResponse>(
+    const { data } = await getAdminClient().post<ProcessingStatusResponse>(
       `/api/v1/documents/${encodeURIComponent(documentId)}/process`,
       options ?? {},
     );
@@ -135,9 +135,7 @@ export const realRagApi = {
     if (options?.crop && options.crop !== 'all') formData.append('crop', options.crop);
     if (options?.top_k) formData.append('top_k', String(options.top_k));
 
-    const { data } = await apiClient.post<RagQueryResponse>('/api/v1/rag/image-query', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
+    const { data } = await apiClient.post<RagQueryResponse>('/api/v1/rag/image-query', formData);
     return {
       ...data,
       retrieved_images: (data.retrieved_images || []).map((img) => ({

@@ -2,16 +2,18 @@ import { AlertCircle, ArrowRight, Lock } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FarmPrintLogo } from '../components/Logo';
+import { isAuthProxyEnabled } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 
 export function LoginPage() {
   const { login } = useAuth();
+  const proxyEnabled = isAuthProxyEnabled();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname || '/';
 
-  const [email, setEmail] = useState('admin@farmprint.ag');
-  const [password, setPassword] = useState('admin1234');
+  const [email, setEmail] = useState(proxyEnabled ? '' : 'admin@farmprint.ag');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -89,9 +91,9 @@ export function LoginPage() {
         <div className="mt-6 flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
           <p>
-            Auth-ready shell: replace the demo session handler in{' '}
-            <code className="rounded bg-white px-1 py-0.5 text-[11px]">AuthContext.tsx</code> with
-            your FastAPI JWT endpoint when deployed.
+            {proxyEnabled
+              ? 'Protected by server-side HttpOnly session cookies. Backend admin keys never enter browser JavaScript.'
+              : 'Local development mode (VITE_USE_AUTH_PROXY=false). Set VITE_USE_AUTH_PROXY=true on Vercel for secure server-side admin authentication.'}
           </p>
         </div>
       </div>

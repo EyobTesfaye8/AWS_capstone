@@ -28,10 +28,18 @@ export function loadSettings(): AppSettings {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const savedUrl = (parsed.api_base_url || '').replace(/\/+$/, '');
+    const isStaleLocalUrl =
+      import.meta.env.PROD &&
+      savedUrl.startsWith('http://localhost') &&
+      defaults.api_base_url.startsWith('https://');
     return {
       ...defaults,
       ...parsed,
-      api_base_url: (parsed.api_base_url || defaults.api_base_url).replace(/\/+$/, ''),
+      api_base_url: (!savedUrl || isStaleLocalUrl ? defaults.api_base_url : savedUrl).replace(
+        /\/+$/,
+        '',
+      ),
     };
   } catch {
     return defaults;

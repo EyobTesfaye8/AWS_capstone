@@ -1,4 +1,4 @@
-import { apiClient, resolveBackendUrl } from '../api/client';
+import { apiClient, getAdminClient, resolveBackendUrl } from '../api/client';
 import type {
   DocumentChunkItem,
   DocumentFilterParams,
@@ -32,11 +32,11 @@ export const documentService = {
     formData.append('description', payload.description);
     formData.append('auto_process', String(Boolean(payload.auto_process)));
 
-    const { data } = await apiClient.post<DocumentMetadata>(
+    const { data } = await getAdminClient().post<DocumentMetadata>(
       '/api/v1/documents/upload',
       formData,
       {
-        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 180000,
         signal,
         onUploadProgress: (evt) => {
           if (onProgress && evt.total) {
@@ -67,11 +67,11 @@ export const documentService = {
     formData.append('description', metadata.description);
     formData.append('auto_process', String(Boolean(metadata.auto_process)));
 
-    const { data } = await apiClient.post<{
+    const { data } = await getAdminClient().post<{
       uploaded: DocumentMetadata[];
       errors: { filename: string; error: string }[];
     }>('/api/v1/documents/bulk-upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 180000,
       onUploadProgress: (evt) => {
         if (onProgress && evt.total) {
           onProgress(Math.round((evt.loaded * 100) / evt.total));
@@ -103,7 +103,7 @@ export const documentService = {
   },
 
   async deleteDocument(documentId: string): Promise<{ deleted: boolean; document_id: string }> {
-    const { data } = await apiClient.delete<{ deleted: boolean; document_id: string }>(
+    const { data } = await getAdminClient().delete<{ deleted: boolean; document_id: string }>(
       `/api/v1/documents/${encodeURIComponent(documentId)}`,
     );
     return data;
@@ -113,7 +113,7 @@ export const documentService = {
     documentId: string,
     options?: { chunk_size?: number; chunk_overlap?: number },
   ): Promise<ProcessingStatusResponse> {
-    const { data } = await apiClient.post<ProcessingStatusResponse>(
+    const { data } = await getAdminClient().post<ProcessingStatusResponse>(
       `/api/v1/documents/${encodeURIComponent(documentId)}/reprocess`,
       options ?? {},
     );
@@ -169,7 +169,7 @@ export const documentService = {
     imageId: string,
     payload: { verified_disease_label?: string; is_verified?: boolean; original_caption?: string },
   ): Promise<ExtractedImageItem> {
-    const { data } = await apiClient.patch<ExtractedImageItem>(
+    const { data } = await getAdminClient().patch<ExtractedImageItem>(
       `/api/v1/assets/images/${encodeURIComponent(imageId)}`,
       payload,
     );

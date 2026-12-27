@@ -1,10 +1,23 @@
-import axios, { AxiosError } from 'axios';
+import axios, { AxiosError, type AxiosInstance } from 'axios';
 import { loadSettings } from './settingsStorage';
 
 export const AUTH_TOKEN_KEY = 'farmprint_admin_token';
 
+export function isAuthProxyEnabled(): boolean {
+  return import.meta.env.VITE_USE_AUTH_PROXY?.trim().toLowerCase() === 'true';
+}
+
 export const apiClient = axios.create({
   timeout: 60000,
+  headers: {
+    Accept: 'application/json',
+  },
+});
+
+export const adminApiClient = axios.create({
+  baseURL: '/api/admin',
+  timeout: 180000,
+  withCredentials: true,
   headers: {
     Accept: 'application/json',
   },
@@ -15,23 +28,42 @@ apiClient.interceptors.request.use((config) => {
   config.baseURL = settings.api_base_url;
 
   const token = window.localStorage.getItem(AUTH_TOKEN_KEY);
-  if (token) {
+  if (token && token !== 'demo-session-placeholder') {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
 
-apiClient.interceptors.response.use(
-  (response) => response,
-  (error: AxiosError<{ detail?: string; message?: string; error?: string }>) => {
-    const message = extractApiErrorMessage(error);
-    return Promise.reject(new Error(message));
-  },
-);
+function attachErrorInterceptor(instance: AxiosInstance) {
+  instance.interceptors.response.use(
+    (response) => response,
+    (error: AxiosError<{ detail?: string; message?: string; error?: string }>) => {
+      const message = extractApiErrorMessage(error);
+      return Promise.reject(new Error(message));
+    },
+  );
+}
+
+attachErrorInterceptor(apiClient);
+attachErrorInterceptor(adminApiClient);
+
+/**
+ * Use same-origin Vercel serverless proxy (/api/admin/*) for admin-protected
+ * write/delete operations when VITE_USE_AUTH_PROXY=true so ADMIN_API_KEY
+ * never enters the browser bundle.
+ */
+export function getAdminClient(): AxiosInstance {
+  return isAuthProxyEnabled() ? adminApiClient : apiClient;
+}
 
 export function resolveBackendUrl(path?: string | null): string | undefined {
   if (!path) return undefined;
-  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('blob:') || path.startsWith('data:')) {
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('blob:') ||
+    path.startsWith('data:')
+  ) {
     return path;
   }
   const base = loadSettings().api_base_url.replace(/\/+$/, '');
@@ -51,16 +83,24 @@ export function extractApiErrorMessage(error: unknown): string {
       return 'Backend endpoint not found (404). Verify FastAPI routes are implemented and running.';
     }
     if (error.response?.status === 401) {
-      return 'Unauthorized (401). Please sign in again.';
+      return isAuthProxyEnabled()
+        ? 'Admin session expired or unauthorized (401). Please sign in again.'
+        : 'Unauthorized (401). Enable the server-side admin proxy (VITE_USE_AUTH_PROXY=true) or verify backend authentication.';
+    }
+    if (error.response?.status === 403) {
+      return 'Forbidden (403). This operation is not permitted.';
     }
     if (error.response?.status === 413) {
-      return 'File is too large for the backend upload limit (413).';
+      return 'File is too large for the upload limit (413).';
+    }
+    if (error.response?.status === 502 || error.response?.status === 503) {
+      return 'Backend service or proxy is temporarily unavailable. Check server health and configuration.';
     }
     if (error.code === 'ECONNABORTED') {
       return 'Request timed out while waiting for the FastAPI backend.';
     }
     if (!error.response) {
-      return `Cannot reach FastAPI backend at ${loadSettings().api_base_url}. Ensure the server is running with CORS enabled, or switch to Mock API mode in Settings.`;
+      return `Cannot reach FastAPI backend at ${loadSettings().api_base_url}. Ensure the server is running with HTTPS and CORS enabled, or switch to Mock API mode in Settings.`;
     }
     return `Server error (${error.response.status}).`;
   }

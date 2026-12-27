@@ -1,4 +1,4 @@
-import { apiClient } from '../api/client';
+import { apiClient, getAdminClient } from '../api/client';
 import type { VectorStoreStatistics } from '../types/rag';
 
 export const knowledgeBaseService = {
@@ -21,7 +21,7 @@ export const knowledgeBaseService = {
   },
 
   async reindexAll(): Promise<{ queued_count: number; document_ids: string[] }> {
-    const { data } = await apiClient.post('/api/v1/admin/knowledge-base/reindex');
+    const { data } = await getAdminClient().post('/api/v1/admin/knowledge-base/reindex');
     return data;
   },
 
@@ -30,12 +30,12 @@ export const knowledgeBaseService = {
     text_embedding_backend: string;
     image_embedding_backend: string;
   }> {
-    const { data } = await apiClient.post('/api/v1/admin/knowledge-base/rebuild-embeddings');
+    const { data } = await getAdminClient().post('/api/v1/admin/knowledge-base/rebuild-embeddings');
     return data;
   },
 
   async removeDocumentVectors(documentId: string): Promise<{ removed_vectors: boolean; document_id: string }> {
-    const { data } = await apiClient.delete(
+    const { data } = await getAdminClient().delete(
       `/api/v1/admin/knowledge-base/documents/${encodeURIComponent(documentId)}/vectors`,
     );
     return data;
