@@ -235,13 +235,14 @@ class _LocalPersistentCollection:
             q = q / q_norm
 
             # Check model/dimension mismatch explicitly so stale vectors are never silently mixed
-            if expected_model:
+            norm_expected = expected_model.replace("\\", "/") if expected_model else None
+            if norm_expected:
                 models_present = {
-                    str(v.get("metadata", {}).get("embedding_model") or "")
+                    str(v.get("metadata", {}).get("embedding_model") or "").replace("\\", "/")
                     for v in self.records.values()
                 }
                 non_empty = {m for m in models_present if m}
-                if non_empty and expected_model not in non_empty:
+                if non_empty and norm_expected not in non_empty:
                     logger.warning(
                         "Vector collection '%s' model mismatch: stored=%s, query=%s. Re-index recommended.",
                         self.name,
@@ -258,7 +259,8 @@ class _LocalPersistentCollection:
             for idx, item_id in enumerate(self._cached_ids):
                 record = self.records[item_id]
                 meta = record.get("metadata", {})
-                if expected_model and meta.get("embedding_model") and meta.get("embedding_model") != expected_model:
+                stored_model = str(meta.get("embedding_model") or "").replace("\\", "/")
+                if norm_expected and stored_model and stored_model != norm_expected:
                     continue
                 if not _matches_where(meta, where):
                     continue

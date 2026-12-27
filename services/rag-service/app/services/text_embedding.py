@@ -125,7 +125,7 @@ class TextEmbeddingService:
     @property
     def model_identifier(self) -> str:
         """Stable identifier stamped into vector metadata to prevent cross-model vector mixing."""
-        return self.model_name if not self._is_fallback else FALLBACK_MODEL_ID
+        return self.model_name.replace("\\", "/") if not self._is_fallback else FALLBACK_MODEL_ID
 
     @property
     def reported_model_name(self) -> str:
