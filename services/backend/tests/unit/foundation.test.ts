@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { resolveDatabaseSsl } from '../../src/config/database';
 import { parseEnv } from '../../src/config/env';
 import { buildS3ClientConfig, resolveStorageConfig } from '../../src/config/s3';
 import {
@@ -119,6 +120,20 @@ describe('env parsing', () => {
         CORS_ORIGINS: 'https://app.example.com',
       }),
     ).toThrow(/Object storage is required in production/);
+  });
+
+  it('resolves strict TLS for managed cloud PostgreSQL hosts and sslmode=require', () => {
+    expect(resolveDatabaseSsl('postgresql://u:p@host.oregon-postgres.render.com/db')).toEqual({
+      rejectUnauthorized: true,
+    });
+    expect(resolveDatabaseSsl('postgresql://u:p@db.internal:5432/app?sslmode=require')).toEqual({
+      rejectUnauthorized: true,
+    });
+    expect(resolveDatabaseSsl('postgresql://u:p@localhost:5432/app')).toBeUndefined();
+    expect(
+      resolveDatabaseSsl('postgresql://u:p@host.oregon-postgres.render.com/db?sslmode=disable'),
+    ).toBeUndefined();
+    expect(resolveDatabaseSsl('testing')).toBeUndefined();
   });
 
   it('rejects empty or "testing" values in production', () => {

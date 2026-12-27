@@ -16,6 +16,7 @@ export function getPool(): Pool {
   if (!poolInstance) {
     poolInstance = new Pool({
       connectionString: databaseConfig.connectionString,
+      ssl: databaseConfig.ssl,
       max: databaseConfig.max,
       idleTimeoutMillis: databaseConfig.idleTimeoutMillis,
       connectionTimeoutMillis: databaseConfig.connectionTimeoutMillis,
