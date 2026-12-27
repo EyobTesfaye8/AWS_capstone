@@ -1,0 +1,24 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PORT=8001 \
+    AWS_REGION=us-east-1 \
+    ONNX_META_FILE=v4_model_meta.json \
+    ONNX_YOLO_FILE=yolo_v4_best.onnx \
+    ONNX_CLF_FILE=classifier_v4_best.onnx \
+    ONNX_HF_BASE_URL=https://huggingface.co/AbelaTT/agri-cv-models/resolve/main/v4_onnx
+
+WORKDIR /app
+
+COPY requirements-onnx.txt .
+RUN pip install --upgrade pip && \
+    pip install -r requirements-onnx.txt
+
+COPY app ./app
+
+EXPOSE 8001
+
+# Strictly 1 worker so ONNX sessions are loaded once (keeps RAM well under AWS App Runner 2 GB tier)
+CMD ["sh", "-c", "uvicorn app.onnx_main:app --host 0.0.0.0 --port ${PORT:-8001} --workers 1"]

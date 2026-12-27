@@ -37,9 +37,13 @@ class Settings(BaseSettings):
     min_image_height: int = 224
     max_file_size_mb: int = 10
 
-    # Optional AWS S3 weights sync (for EC2 / SageMaker deployments)
+    # Optional AWS S3 weights sync (for App Runner / EC2 / SageMaker deployments)
     aws_region: str = "us-east-1"
     s3_weights_bucket: str = ""
+    s3_weights_prefix: str = "v4_onnx"
+
+    # Optional shared API key for cross-account calls (leave empty to allow open access)
+    cv_api_key: str = ""
 
     model_config = SettingsConfigDict(
         env_file=str(SERVICE_ROOT / ".env"),
