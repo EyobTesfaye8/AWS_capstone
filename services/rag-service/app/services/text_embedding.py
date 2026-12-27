@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from pathlib import Path
 from typing import List
 
 import numpy as np
@@ -29,6 +30,7 @@ class TextEmbeddingService:
         self.requested_backend = (backend or settings.text_embedding_backend).lower()
         self.model_name = model_name or settings.text_embedding_model
         self._model = None
+        self._tokenizer = None
         self._active_backend = "local-hash-fallback"
         self._dimensions = 384
         self._is_fallback = True
@@ -37,15 +39,65 @@ class TextEmbeddingService:
     def _initialize(self) -> None:
         if self.requested_backend == "local_fallback":
             return
-        try:
-            from sentence_transformers import SentenceTransformer  # type: ignore[import-not-found]
 
-            self._model = SentenceTransformer(self.model_name)
-            test_dim = self._model.get_sentence_embedding_dimension()
-            self._dimensions = int(test_dim or 1024)
-            self._active_backend = "sentence-transformers"
+        is_local_dir = Path(self.model_name).exists()
+
+        # 1. Preferred: sentence-transformers (when installed with scipy/scikit-learn)
+        if self.requested_backend != "transformers":
+            try:
+                from sentence_transformers import SentenceTransformer  # type: ignore[import-not-found]
+
+                self._model = SentenceTransformer(self.model_name)
+                test_dim = self._model.get_sentence_embedding_dimension()
+                self._dimensions = int(test_dim or 1024)
+                self._active_backend = "sentence-transformers"
+                self._is_fallback = False
+                logger.info("Loaded real text embedding model: %s (%d-d)", self.model_name, self._dimensions)
+                return
+            except Exception as st_exc:
+                logger.warning(
+                    "sentence-transformers unavailable for '%s' (%s). Trying direct transformers loader.",
+                    self.model_name,
+                    st_exc,
+                )
+
+        # 2. Direct PyTorch + transformers loader (works without scipy/scikit-learn, e.g. Python 3.15.2)
+        try:
+            import torch  # type: ignore[import-not-found]
+            from transformers import AutoModel, AutoTokenizer  # type: ignore[import-not-found]
+
+            load_kwargs = {"local_files_only": True} if is_local_dir else {}
+            try:
+                self._tokenizer = AutoTokenizer.from_pretrained(self.model_name, **load_kwargs)
+                self._model = AutoModel.from_pretrained(
+                    self.model_name,
+                    low_cpu_mem_usage=True,
+                    dtype=torch.float32,
+                    **load_kwargs,
+                )
+            except Exception:
+                if is_local_dir:
+                    raise
+                # Retry strictly offline for already-cached HF models when network/HF Hub is unavailable
+                self._tokenizer = AutoTokenizer.from_pretrained(self.model_name, local_files_only=True)
+                self._model = AutoModel.from_pretrained(
+                    self.model_name,
+                    low_cpu_mem_usage=True,
+                    dtype=torch.float32,
+                    local_files_only=True,
+                )
+
+            self._model.eval()
+            hidden = getattr(self._model.config, "hidden_size", 1024)
+            self._dimensions = int(hidden or 1024)
+            self._active_backend = "transformers-direct"
             self._is_fallback = False
-            logger.info("Loaded real text embedding model: %s (%d-d)", self.model_name, self._dimensions)
+            logger.info(
+                "Loaded real text embedding model via direct transformers: %s (%d-d)",
+                self.model_name,
+                self._dimensions,
+            )
+            return
         except Exception as exc:
             logger.warning(
                 "Text embedding model '%s' unavailable (%s). Using explicit local hash fallback (%d-d).",
@@ -54,6 +106,7 @@ class TextEmbeddingService:
                 self._dimensions,
             )
             self._model = None
+            self._tokenizer = None
             self._active_backend = "local-hash-fallback"
             self._is_fallback = True
 
@@ -108,6 +161,28 @@ class TextEmbeddingService:
         if not texts:
             return []
         if self._model is not None and not self._is_fallback:
+            if self._active_backend == "transformers-direct" and self._tokenizer is not None:
+                import torch  # type: ignore[import-not-found]
+
+                results: List[List[float]] = []
+                for start in range(0, len(texts), batch_size):
+                    batch = texts[start : start + batch_size]
+                    inputs = self._tokenizer(
+                        batch,
+                        padding=True,
+                        truncation=True,
+                        max_length=512,
+                        return_tensors="pt",
+                    )
+                    with torch.no_grad():
+                        outputs = self._model(**inputs)
+                        # BGE-M3 uses CLS pooling (index 0) + L2 normalization
+                        embs = outputs.last_hidden_state[:, 0]
+                        embs = torch.nn.functional.normalize(embs, p=2, dim=1)
+                    arr = embs.float().cpu().numpy().astype(np.float32)
+                    results.extend(v.tolist() for v in arr)
+                return results
+
             vectors = self._model.encode(
                 texts,
                 batch_size=batch_size,

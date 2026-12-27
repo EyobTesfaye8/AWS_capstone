@@ -9,6 +9,30 @@ from app.core.config import normalize_crop
 # Unicode-aware token pattern: keeps Latin, accented characters, digits, and Ethiopic/Amharic scripts.
 UNICODE_TOKEN_RE = re.compile(r"[^\W_]{2,}", re.UNICODE)
 ETHIOPIC_RE = re.compile(r"[\u1200-\u137f]")
+LATIN_LETTER_RE = re.compile(r"[A-Za-z]")
+OTHER_NON_LATIN_RE = re.compile(r"[\u0400-\u04ff\u0590-\u06ff\u0900-\u097f\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]")
+
+# High-precision Afan Oromo (Qubee) lexical markers — chosen to avoid collisions with English words.
+OROMO_STRONG_MARKERS: Set[str] = {
+    "boqqolloo", "boqolloo", "dhukkuba", "dhukkubni", "dhukkuboota", "dhukkubaa",
+    "mallattoo", "mallattoon", "mallattoolee", "baala", "baalota", "midhaan",
+    "oomisha", "oomishni", "sanyii", "biqiloota", "biqila", "qoricha", "qorichi",
+    "ittisa", "ittisuu", "furmaata", "toannoo", "qonnaan", "bultoota", "bultootaaf",
+    "akkamitti", "maaliif", "maal", "maali", "eessa", "yoom", "eenyu", "raammoo",
+    "ilbiisa", "jijjiirraa", "dinnicha", "timaatimii", "timaatim", "mixmixa",
+    "keessatti", "irratti", "waliin", "yookaan", "danda", "qaba", "qaban", "miti",
+    "keenya", "keessan", "isaanii", "akkam", "bal'ina", "balfama", "gubaa",
+}
+OROMO_SHORT_MARKERS: Set[str] = {
+    "fi", "kan", "hin", "ykn", "kun", "sun", "irra", "itti", "gara", "jira", "jiru", "isaa",
+}
+# Extra English-only markers for detecting mixed Oromo+English queries safely.
+ENGLISH_STRONG_STOPWORDS: Set[str] = {
+    "what", "how", "when", "where", "which", "why", "who", "are", "is", "the",
+    "and", "for", "with", "from", "should", "can", "does", "symptoms", "manage",
+    "management", "control", "treatment", "prevent", "prevention", "diseases",
+    "disease", "causes", "caused", "reduce", "crop", "maize", "tomato", "potato",
+}
 
 STOPWORDS: Set[str] = {
     "a", "an", "and", "are", "as", "at", "be", "been", "being", "but", "by", "can", "could",
@@ -115,12 +139,39 @@ DISEASE_ONTOLOGY: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
 }
 
 CROP_SYNONYMS: Dict[str, Tuple[str, ...]] = {
-    "maize": ("maize", "corn", "zea mays", "በቆሎ", "boqqolloo"),
-    "tomato": ("tomato", "tomatoes", "solanum lycopersicum", "ቲማቲም"),
-    "potato": ("potato", "potatoes", "solanum tuberosum", "ድንች"),
-    "pepper": ("pepper", "peppers", "chili", "chilli", "capsicum", "capsicum annuum", "ቃሪያ", "በርበሬ"),
-    "apple": ("apple", "apples", "malus domestica", "ፖም"),
+    "maize": ("maize", "corn", "zea mays", "በቆሎ", "boqqolloo", "boqolloo"),
+    "tomato": ("tomato", "tomatoes", "solanum lycopersicum", "ቲማቲም", "timaatimii", "timaatim", "timaatima"),
+    "potato": ("potato", "potatoes", "solanum tuberosum", "ድንች", "dinnicha", "dinnichaa", "dinnichi"),
+    "pepper": ("pepper", "peppers", "chili", "chilli", "capsicum", "capsicum annuum", "ቃሪያ", "በርበሬ", "mixmixa", "barbaree"),
+    "apple": ("apple", "apples", "malus domestica", "ፖም", "appilii", "poomii"),
 }
+
+# Multilingual agricultural domain terms (used to verify domain relevance for non-English queries
+# without polluting English lexical query expansion).
+MULTILINGUAL_AG_TERMS: Set[str] = {
+    # Amharic agricultural/disease/management terms
+    "በቆሎ", "ቲማቲም", "ድንች", "ቃሪያ", "በርበሬ", "ፖም", "በሽታ", "በሽታን", "ምልክቶች", "ምልክት",
+    "ቅጠል", "ዝገት", "ነጠብጣብ", "ኔክሮሲስ", "ቱርሲከም", "ቁጥጥር", "መከላከል", "አያያዝ", "ሰብል",
+    "ማፈራረቅ", "ተባይ", "ፈንገስ", "እርሻ", "ምርት", "ዘር", "ተክል", "አረም", "ግራጫ", "ገዳይ",
+    # Afan Oromo agricultural/disease/management terms
+    "boqqolloo", "boqolloo", "timaatimii", "timaatim", "timaatima", "dinnicha", "dinnichaa",
+    "mixmixa", "appilii", "dhukkuba", "dhukkubni", "dhukkubaa", "dhukkuboota", "mallattoo",
+    "mallattoon", "mallattoolee", "baala", "baalota", "midhaan", "oomisha", "oomishni",
+    "sanyii", "biqiloota", "biqila", "ittisa", "ittisuu", "toannoo", "to'annoo", "to'atama",
+    "furmaata", "qonnaan", "bultoota", "raammoo", "ilbiisa", "jijjiirraa", "qoricha",
+}
+
+# Non-English prescriptive chemical dosage / spray-rate safety keywords.
+# Checked independently of retrieval similarity scores so unsafe dosage questions are always refused
+# when retrieved documents lack verified dosage instructions.
+MULTILINGUAL_DOSAGE_KEYWORDS: Tuple[str, ...] = (
+    # Amharic
+    "ስንት ሚሊ", "ሚሊ ሊትር", "ሚሊሊትር", "በሄክታር", "ሊትር", "ግራም", "ኪሎ", "መጠን",
+    "ፀረ-ፈንገስ", "ፀረ ፈንገስ", "ፀረ-ተባይ", "ፀረ ተባይ", "ልርጭ", "መርጨት", "የሚረጭ",
+    # Afan Oromo
+    "hammam", "hamma", "litira", "miililiitira", "heektaara", "giraama", "kiiloo",
+    "safartuu", "biifama", "biifuu", "qoricha hammam",
+)
 
 ETHIOPIAN_REGIONS: Tuple[str, ...] = (
     "ethiopia", "ethiopian", "oromia", "amhara", "tigray", "snnpr", "sidama",
@@ -207,14 +258,46 @@ def detect_crops_in_text(text: str) -> List[str]:
 
 
 def detect_language(text: str) -> str:
-    if not text:
-        return "en"
-    has_eth = bool(ETHIOPIC_RE.search(text))
-    has_lat = bool(re.search(r"[a-zA-Z]", text))
+    """
+    Deterministic script- and vocabulary-based language detector for FarmPlant queries.
+    Returns one of: 'en', 'am', 'om', 'mixed', 'unknown'.
+    Conservative by design: avoids misclassifying Amharic, Oromo, mixed, or non-English
+    queries as 'en' so English-only rerankers cannot silently damage multilingual retrieval.
+    """
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return "unknown"
+
+    has_eth = bool(ETHIOPIC_RE.search(cleaned))
+    has_lat = bool(LATIN_LETTER_RE.search(cleaned))
+    has_other_script = bool(OTHER_NON_LATIN_RE.search(cleaned))
+
+    if not (has_eth or has_lat or has_other_script):
+        return "unknown"
+    if has_other_script:
+        return "mixed" if (has_eth or has_lat) else "unknown"
     if has_eth and has_lat:
         return "mixed"
     if has_eth:
         return "am"
+
+    # Latin-only text: distinguish Afan Oromo ('om'), mixed Oromo+English ('mixed'), and English ('en').
+    tokens = [t.replace("’", "'") for t in re.findall(r"[a-zA-Z'’-]+", cleaned.lower())]
+    token_set = set(tokens)
+    has_om_strong = bool(token_set & OROMO_STRONG_MARKERS) or ("to'annoo" in cleaned.lower()) or ("to’annoo" in cleaned.lower())
+    om_short_hits = len(token_set & OROMO_SHORT_MARKERS)
+    is_om = has_om_strong or om_short_hits >= 2
+
+    if is_om:
+        en_hits = len(token_set & ENGLISH_STRONG_STOPWORDS)
+        if en_hits >= 2:
+            return "mixed"
+        return "om"
+
+    # Reject Latin words carrying clear non-English diacritics as 'unknown' for safety.
+    if re.search(r"[àáâãäåçèéêëìíîïñòóôõöøùúûüýÿß]", cleaned.lower()):
+        return "unknown"
+
     return "en"
 
 
@@ -230,6 +313,7 @@ class QueryAnalysis:
     regions: List[str] = field(default_factory=list)
     intent: str = "general"
     is_dosage_query: bool = False
+    has_agricultural_signal: bool = True
     language: str = "en"
     crop_filter: Optional[str] = None
     crop_mismatch: bool = False
@@ -278,13 +362,38 @@ def analyze_query(question: str, crop_filter: Optional[str] = None) -> QueryAnal
 
     regions = [r for r in ETHIOPIAN_REGIONS if re.search(rf"\b{re.escape(r)}\b", norm_q)]
 
-    # Intent detection (dosage checked first for safety!)
+    # Multilingual agricultural domain signal & safe keyword matching helper
+    def _kw_match(text_norm: str, kw: str) -> bool:
+        if ETHIOPIC_RE.search(kw) or "/" in kw or "-" in kw:
+            return kw in text_norm
+        return bool(re.search(rf"\b{re.escape(kw)}\b", text_norm))
+
+    # Detect multilingual agricultural intent/domain anchors (prevents OOS non-English queries from passing)
+    has_ag_anchor = bool(crops or diseases or sci_names)
+    if not has_ag_anchor:
+        raw_low = (question or "").lower().replace("’", "'")
+        tok_set = set(re.findall(r"[^\W_]+", raw_low, re.UNICODE))
+        if tok_set & MULTILINGUAL_AG_TERMS or any(t in raw_low for t in ("to'annoo", "to'atama")):
+            has_ag_anchor = True
+
+    # Intent detection (dosage checked first for safety, using word boundaries to avoid false hits like 'phi' in 'Itoophiyaatti'!)
     intent = "general"
     is_dosage = False
-    for name in ("dosage", "prevention", "management", "symptoms", "identification"):
-        if any(kw in norm_q for kw in INTENT_KEYWORDS[name]):
-            if name == "dosage":
-                is_dosage = True
+    raw_low_q = (question or "").lower()
+    if any(_kw_match(norm_q, kw) for kw in INTENT_KEYWORDS["dosage"]) or any(
+        _kw_match(raw_low_q, kw) for kw in MULTILINGUAL_DOSAGE_KEYWORDS
+    ):
+        # Avoid flagging pure yield-loss questions in Oromo ('oomisha hammam hir'isa?') unless paired with chemical/rate cue
+        if "oomisha" in raw_low_q and "hammam" in raw_low_q and not any(
+            c in raw_low_q for c in ("qoricha", "litira", "heektaara", "miililiitira", "giraama", "kiiloo", "ml/", "g/l", "kg/ha", "biif")
+        ):
+            is_dosage = False
+        else:
+            is_dosage = True
+            intent = "dosage"
+
+    for name in ("prevention", "management", "symptoms", "identification"):
+        if any(_kw_match(norm_q, kw) for kw in INTENT_KEYWORDS[name]):
             if intent == "general":
                 intent = name
 
@@ -318,6 +427,7 @@ def analyze_query(question: str, crop_filter: Optional[str] = None) -> QueryAnal
         regions=regions,
         intent=intent,
         is_dosage_query=is_dosage,
+        has_agricultural_signal=has_ag_anchor,
         language=lang,
         crop_filter=norm_filter,
         crop_mismatch=crop_mismatch,
