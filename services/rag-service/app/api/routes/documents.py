@@ -349,10 +349,12 @@ def delete_document(
         raise HTTPException(status_code=404, detail=f"Document '{document_id}' not found.")
 
     storage_path = doc.storage_path
+    text_ids = [r[0] for r in db.query(TextChunkRecord.id).filter(TextChunkRecord.document_id == document_id).all()]
+    image_ids = [r[0] for r in db.query(ExtractedImageRecord.id).filter(ExtractedImageRecord.document_id == document_id).all()]
     # Commit DB deletion first so a failed commit never orphans a doc with deleted vectors
     db.delete(doc)
     db.commit()
-    pipeline.vector_store.delete_document(document_id)
+    pipeline.vector_store.delete_document(document_id, text_ids=text_ids, image_ids=image_ids)
     pipeline.lexical_index.invalidate()
     remove_document_files(storage_path, document_id)
     return {"deleted": True, "document_id": document_id}

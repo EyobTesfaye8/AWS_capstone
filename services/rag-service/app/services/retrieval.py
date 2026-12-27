@@ -181,7 +181,26 @@ class MultimodalRetrievalService:
         doc_ids = {str(h.metadata.get("document_id", "")) for h in raw_hits}
         docs_by_id, _ = self._load_lookups(db, doc_ids, set())
 
-        chunks = [self._hit_to_chunk(h, docs_by_id) for h in raw_hits]
+        # Hydrate full chunk text from SQLite/PostgreSQL so lean vector stores (e.g. Pinecone)
+        # never truncate long scientific passages passed to CrossEncoder, guardrails, or citations.
+        hit_ids = [h.id for h in raw_hits]
+        chunk_text_map: Dict[str, str] = {}
+        if hit_ids:
+            for cid, ctext in (
+                db.query(TextChunkRecord.id, TextChunkRecord.text)
+                .filter(TextChunkRecord.id.in_(hit_ids))
+                .all()
+            ):
+                if ctext:
+                    chunk_text_map[cid] = ctext
+
+        chunks: List[RetrievedChunk] = []
+        for h in raw_hits:
+            chunk = self._hit_to_chunk(h, docs_by_id)
+            full_text = chunk_text_map.get(h.id)
+            if full_text and len(full_text) >= len(chunk.content):
+                chunk.content = full_text
+            chunks.append(chunk)
         chunks = self._deduplicate_chunks(chunks)
         if prioritize_ethiopian:
             # Gentle tie-breaker only (never overrides strongly superior cosine relevance!)

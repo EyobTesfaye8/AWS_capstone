@@ -21,10 +21,12 @@ langchain-core>=0.3.0
 langchain-community>=0.3.0
 langchain-text-splitters>=0.3.0
 
-# --- Vector Database (ChromaDB) ---
-# Note: Use Python 3.11–3.13 for prebuilt chromadb/torch/docling/paddleocr wheels.
-# When chromadb is unavailable, the service falls back transparently to a persistent
-# local NumPy + JSON vector store and reports the active backend in /health.
+# --- Vector Database (Pinecone Serverless primary cloud backend; ChromaDB optional) ---
+# Verified compatible with Python 3.15.2 (pure-Python SDK + cp315 orjson wheel).
+pinecone>=8.1.2,<9.0.0
+# Note: Use Python 3.11–3.13 for prebuilt chromadb/docling/paddleocr wheels.
+# When neither Pinecone nor chromadb is configured/available in local dev, the service
+# uses the local NumPy/JSON backup store and reports the active backend in /health.
 # chromadb>=0.5.20
 
 # --- Optional Production Multimodal / ML Dependencies ---

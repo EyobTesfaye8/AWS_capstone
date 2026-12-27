@@ -173,3 +173,12 @@ class VectorStoreStatisticsResponse(BaseModel):
     chunk_config: dict[str, int]
     collections: List[VectorCollectionInfo]
     sample_chunks: List[VectorChunkItem]
+    # Optional Pinecone / cloud deployment telemetry (backward-compatible)
+    connected: Optional[bool] = None
+    vector_counts_available: bool = True
+    text_index_name: Optional[str] = None
+    image_index_name: Optional[str] = None
+    text_dimension: Optional[int] = None
+    image_dimension: Optional[int] = None
+    migration_status: Optional[dict[str, Any]] = None
+    last_error: Optional[str] = None

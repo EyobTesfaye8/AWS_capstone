@@ -55,9 +55,23 @@ class Settings(BaseSettings):
     exclude_references_from_search: bool = True
 
     # Vector DB
-    vector_store_backend: str = "auto"  # auto | chromadb | local_numpy
+    vector_store_backend: str = "auto"  # auto | pinecone | chromadb | local_numpy
     text_collection_name: str = "agricultural_text"
     image_collection_name: str = "agricultural_images"
+
+    # Pinecone Serverless (vector storage only — configured via environment variables)
+    pinecone_api_key: str = ""
+    pinecone_text_index: str = "farmplant-text"
+    pinecone_image_index: str = "farmplant-images"
+    pinecone_text_namespace: str = "agricultural_text"
+    pinecone_image_namespace: str = "agricultural_images"
+    pinecone_cloud: str = "aws"
+    pinecone_region: str = "us-east-1"
+    pinecone_text_dimension: int = 1024
+    pinecone_image_dimension: int = 768
+    pinecone_batch_size: int = 50
+    pinecone_auto_create: bool = False
+    pinecone_migration_checkpoint_path: Path = Field(default=Path("storage/pinecone_migration_checkpoint.json"))
 
     # Embedding pipelines (strictly separate vector spaces)
     text_embedding_backend: str = "auto"  # auto | bge-m3 | local_fallback
@@ -191,6 +205,31 @@ def normalize_crop(crop: str) -> str:
 def detect_ethiopian_source(*values: str | None) -> bool:
     combined = " ".join(v for v in values if v).lower()
     return any(keyword in combined for keyword in ETHIOPIAN_SOURCE_KEYWORDS)
+
+
+def validate_runtime_config(settings: Settings | None = None) -> List[str]:
+    """Return non-secret configuration warnings/issues for startup validation & /health."""
+    cfg = settings or get_settings()
+    warnings: List[str] = []
+    backend = cfg.vector_store_backend.strip().lower()
+
+    if backend == "pinecone" and not cfg.pinecone_api_key.strip():
+        warnings.append("VECTOR_STORE_BACKEND=pinecone but PINECONE_API_KEY is not set.")
+    if backend == "pinecone" and cfg.pinecone_batch_size < 1:
+        warnings.append("PINECONE_BATCH_SIZE must be >= 1.")
+    if cfg.app_env.lower() == "production":
+        for label, value in (
+            ("TEXT_EMBEDDING_MODEL", cfg.text_embedding_model),
+            ("IMAGE_EMBEDDING_MODEL", cfg.image_embedding_model),
+            ("RERANKER_MODEL", cfg.reranker_model),
+            ("STORAGE_DIR", str(cfg.storage_dir)),
+            ("CHROMA_DB_DIR", str(cfg.chroma_db_dir)),
+        ):
+            if ":\\" in value or ":/" in value:
+                warnings.append(f"{label} uses a Windows absolute path in production configuration.")
+        if backend == "local_numpy":
+            warnings.append("local_numpy vector store is active in production; use pinecone for cloud deployments.")
+    return warnings
 
 
 @lru_cache(maxsize=1)

@@ -364,10 +364,13 @@ class RagPipelineOrchestrator:
             image_embeddings = self.image_embedder.embed_image_paths([im.image_path for im in extracted_images])
             timings.append({"key": "embedding_generation", "duration_ms": int((time.perf_counter() - t0) * 1000)})
 
-            # Stage 7: Vector Store & Metadata DB Indexing (clean replace on reprocess)
+            # Stage 7: Vector Store & Metadata DB Indexing (safe upsert-first replace on reprocess)
             t0 = time.perf_counter()
             self._set_stage(db, doc, "chromadb_indexing", 92, timings, f"Upserting vectors into {self.vector_store.backend_name}.")
-            self.vector_store.delete_document(doc.id)
+            old_text_ids = {r[0] for r in db.query(TextChunkRecord.id).filter(TextChunkRecord.document_id == doc.id).all()}
+            old_image_ids = {r[0] for r in db.query(ExtractedImageRecord.id).filter(ExtractedImageRecord.document_id == doc.id).all()}
+            new_text_ids = {c.chunk_id for c in all_text_chunks}
+            new_image_ids = {im.image_id for im in extracted_images}
 
             if all_text_chunks:
                 self.vector_store.upsert_text_vectors(
@@ -428,6 +431,16 @@ class RagPipelineOrchestrator:
                         }
                         for im, emb in zip(extracted_images, image_embeddings)
                     ],
+                )
+
+            # Remove only orphaned stale vector IDs AFTER new upserts succeed
+            stale_text_ids = sorted(old_text_ids - new_text_ids)
+            stale_image_ids = sorted(old_image_ids - new_image_ids)
+            if stale_text_ids or stale_image_ids:
+                self.vector_store.delete_document(
+                    doc.id,
+                    text_ids=stale_text_ids,
+                    image_ids=stale_image_ids,
                 )
 
             # Replace relational metadata rows atomically

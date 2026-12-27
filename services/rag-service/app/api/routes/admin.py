@@ -9,7 +9,7 @@ from app.api.dependencies import get_pipeline, require_admin_access
 from app.api.routes.rag import get_dashboard_statistics, get_vectorstore_statistics
 from app.core.config import get_settings
 from app.database.session import get_db
-from app.models.document import DocumentRecord, ExtractedImageRecord
+from app.models.document import DocumentRecord, ExtractedImageRecord, TextChunkRecord
 from app.schemas.rag_response import DashboardStatisticsResponse, VectorStoreStatisticsResponse
 from app.services.rag_pipeline import RagPipelineOrchestrator
 
@@ -81,11 +81,19 @@ def admin_knowledge_base_status(
     pipeline: RagPipelineOrchestrator = Depends(get_pipeline),
 ) -> dict:
     docs = db.query(DocumentRecord).all()
+    vs_health = pipeline.vector_store.health_info()
     return {
         "vector_store_backend": pipeline.vector_store.backend_name,
         "is_fallback": pipeline.vector_store.is_fallback,
-        "text_vectors": pipeline.vector_store.text_count(),
-        "image_vectors": pipeline.vector_store.image_count(),
+        "connected": vs_health.get("connected"),
+        "text_index_name": vs_health.get("text_index"),
+        "image_index_name": vs_health.get("image_index"),
+        "text_dimension": vs_health.get("text_dimension"),
+        "image_dimension": vs_health.get("image_dimension"),
+        "text_vectors": vs_health.get("text_vectors"),
+        "image_vectors": vs_health.get("image_vectors"),
+        "migration_status": vs_health.get("migration"),
+        "last_error": vs_health.get("error"),
         "indexed_documents": sum(1 for d in docs if d.status == "INDEXED"),
         "processing_documents": sum(1 for d in docs if d.status == "PROCESSING"),
         "failed_documents": sum(1 for d in docs if d.status == "FAILED"),
@@ -145,7 +153,9 @@ def admin_remove_document_vectors(
     doc = db.query(DocumentRecord).filter(DocumentRecord.id == document_id).first()
     if not doc:
         raise HTTPException(status_code=404, detail=f"Document '{document_id}' not found.")
-    pipeline.vector_store.delete_document(document_id)
+    text_ids = [r[0] for r in db.query(TextChunkRecord.id).filter(TextChunkRecord.document_id == document_id).all()]
+    image_ids = [r[0] for r in db.query(ExtractedImageRecord.id).filter(ExtractedImageRecord.document_id == document_id).all()]
+    pipeline.vector_store.delete_document(document_id, text_ids=text_ids, image_ids=image_ids)
     doc.embedding_count = 0
     doc.status = "UPLOADED"
     doc.current_stage = "uploaded"

@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import get_pipeline
-from app.core.config import get_settings
+from app.core.config import get_settings, validate_runtime_config
 from app.services.rag_pipeline import RagPipelineOrchestrator
 
 router = APIRouter(tags=["health"])
@@ -12,16 +12,14 @@ router = APIRouter(tags=["health"])
 @router.get("/health")
 def health_check(pipeline: RagPipelineOrchestrator = Depends(get_pipeline)) -> dict:
     settings = get_settings()
+    vs_health = pipeline.vector_store.health_info()
+    config_warnings = validate_runtime_config(settings)
+    is_degraded = vs_health.get("backend") == "pinecone" and not vs_health.get("connected", False)
     return {
-        "status": "ok",
+        "status": "degraded" if is_degraded else "ok",
         "service": settings.app_name,
         "environment": settings.app_env,
-        "vector_store": {
-            "backend": pipeline.vector_store.backend_name,
-            "is_fallback": pipeline.vector_store.is_fallback,
-            "text_vectors": pipeline.vector_store.text_count(),
-            "image_vectors": pipeline.vector_store.image_count(),
-        },
+        "vector_store": vs_health,
         "embeddings": {
             "text_backend": pipeline.text_embedder.active_backend,
             "text_model": pipeline.text_embedder.reported_model_name,
@@ -42,4 +40,5 @@ def health_check(pipeline: RagPipelineOrchestrator = Depends(get_pipeline)) -> d
         },
         "vlm_configured": pipeline.caption_service.is_configured,
         "llm_provider": settings.llm_provider,
+        "config_warnings": config_warnings,
     }

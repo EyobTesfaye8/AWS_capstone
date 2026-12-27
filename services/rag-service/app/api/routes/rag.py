@@ -261,8 +261,12 @@ def get_vectorstore_statistics(
             )
         )
 
-    text_vectors = pipeline.vector_store.text_count()
-    image_vectors = pipeline.vector_store.image_count()
+    vs_health = pipeline.vector_store.health_info()
+    raw_text_vectors = vs_health.get("text_vectors")
+    raw_image_vectors = vs_health.get("image_vectors")
+    counts_available = raw_text_vectors is not None and raw_image_vectors is not None
+    text_vectors = int(raw_text_vectors) if raw_text_vectors is not None else 0
+    image_vectors = int(raw_image_vectors) if raw_image_vectors is not None else 0
 
     return VectorStoreStatisticsResponse(
         vector_store_backend=pipeline.vector_store.backend_name,
@@ -297,4 +301,12 @@ def get_vectorstore_statistics(
             ),
         ],
         sample_chunks=samples,
+        connected=vs_health.get("connected"),
+        vector_counts_available=counts_available,
+        text_index_name=vs_health.get("text_index"),
+        image_index_name=vs_health.get("image_index"),
+        text_dimension=vs_health.get("text_dimension") or pipeline.text_embedder.dimensions,
+        image_dimension=vs_health.get("image_dimension") or pipeline.image_embedder.dimensions,
+        migration_status=vs_health.get("migration"),
+        last_error=vs_health.get("error"),
     )
