@@ -23,19 +23,24 @@ from app.models.document import (
 from app.schemas.document import PipelineStageKey, PipelineStageState, ProcessingStatusResponse
 from app.schemas.rag_response import RagQueryResponse, RetrievedChunk, RetrievedImage
 from app.services.citation_formatter import format_citations_list
+from app.services.guardrails import apply_dosage_guard, validate_evidence, verify_citations
 from app.services.image_captioning import ImageCaptioningService
 from app.services.image_embedding import ImageEmbeddingService
 from app.services.image_extractor import extract_images_from_pdf
+from app.services.lexical_search import BM25LexicalIndex
 from app.services.ocr_service import OcrService
+from app.services.query_understanding import analyze_query
+from app.services.reranker import RerankerService
 from app.services.retrieval import MultimodalRetrievalService
 from app.services.table_extractor import extract_tables_from_pdf
 from app.services.text_chunking import (
     build_image_caption_chunks,
     build_table_chunks,
     chunk_document_text,
+    estimate_tokens,
 )
 from app.services.text_embedding import TextEmbeddingService
-from app.services.text_extractor import extract_text_from_pdf
+from app.services.text_extractor import extract_text_from_pdf, resolve_document_title_and_origin
 from app.services.vector_store import VectorStoreService
 
 logger = get_logger(__name__)
@@ -148,11 +153,16 @@ class RagPipelineOrchestrator:
         self.image_embedder = image_embedder or ImageEmbeddingService()
         self.ocr_service = ocr_service or OcrService()
         self.caption_service = caption_service or ImageCaptioningService()
+        self.lexical_index = BM25LexicalIndex()
+        self.reranker = RerankerService()
         self.retriever = MultimodalRetrievalService(
             vector_store=self.vector_store,
             text_embedder=self.text_embedder,
             image_embedder=self.image_embedder,
+            lexical_index=self.lexical_index,
+            reranker=self.reranker,
         )
+        self._http_client = httpx.Client(timeout=httpx.Timeout(60.0, connect=10.0))
 
     def _log(self, db: Session, document_id: str, stage: str, message: str, level: str = "INFO") -> None:
         db.add(ProcessingLogRecord(document_id=document_id, stage=stage, level=level, message=message))
@@ -189,17 +199,46 @@ class RagPipelineOrchestrator:
             raise ValueError(f"Document '{document_id}' not found.")
 
         overall_start = time.perf_counter()
-        timings: list[dict[str, Any]] = [{"key": "uploaded", "duration_ms": 120}]
+        timings: list[dict[str, Any]] = [{"key": "uploaded", "duration_ms": 0}]
         doc.error_message = None
 
         try:
-            # Stage 2: PDF Extraction (text + tables)
+            # Stage 2: PDF Extraction (column-ordered text + cleaned margins + tables)
             t0 = time.perf_counter()
             self._set_stage(db, doc, "pdf_extraction", 20, timings, f"Extracting text and tables from {doc.filename}.")
             extracted_pages = extract_text_from_pdf(doc.storage_path)
             doc.page_count = len(extracted_pages)
             page_texts = {p.page_number: p.cleaned_text for p in extracted_pages}
             page_captions = {p.page_number: p.figure_captions for p in extracted_pages}
+            reference_pages = {p.page_number for p in extracted_pages if p.is_reference_page}
+
+            # Re-verify title & Ethiopian source from actual body text (fixes filename override bug!)
+            pdf_meta: dict[str, str] = {}
+            try:
+                import pymupdf as _fitz  # type: ignore[import-not-found]
+            except ImportError:
+                import fitz as _fitz
+            try:
+                with _fitz.open(doc.storage_path) as _pdf:
+                    pdf_meta = {k: str(v).strip() for k, v in (_pdf.metadata or {}).items() if v}
+            except Exception:
+                pass
+            resolved_title, is_eth_detected = resolve_document_title_and_origin(
+                form_title=doc.title,
+                pdf_metadata=pdf_meta,
+                pages=extracted_pages,
+                author=doc.author,
+                source_organization=doc.source_organization,
+                source_url=doc.source_url,
+                description=doc.description,
+                keywords=list(doc.keywords or []),
+                filename=doc.filename,
+            )
+            doc.title = resolved_title
+            if is_eth_detected and not doc.is_ethiopian_source:
+                doc.is_ethiopian_source = True
+                doc.source_reliability = max(doc.source_reliability, 0.9)
+
             extracted_tables = extract_tables_from_pdf(
                 doc.storage_path,
                 document_id=doc.id,
@@ -207,7 +246,12 @@ class RagPipelineOrchestrator:
                 disease=doc.disease,
                 page_texts=page_texts,
             )
-            self._log(db, doc.id, "pdf_extraction", f"Extracted {len(extracted_pages)} pages and {len(extracted_tables)} table(s).")
+            self._log(
+                db,
+                doc.id,
+                "pdf_extraction",
+                f"Extracted {len(extracted_pages)} pages ({len(reference_pages)} ref), {len(extracted_tables)} table(s); ethiopian={doc.is_ethiopian_source}.",
+            )
             timings.append({"key": "pdf_extraction", "duration_ms": int((time.perf_counter() - t0) * 1000)})
 
             # Stage 3: Text Processing & OCR check
@@ -218,9 +262,9 @@ class RagPipelineOrchestrator:
                 self._log(db, doc.id, "text_processing", f"Flagged {len(scanned_pages)} low-text/scanned page(s): {sorted(scanned_pages)}.")
             timings.append({"key": "text_processing", "duration_ms": int((time.perf_counter() - t0) * 1000)})
 
-            # Stage 4: Image Extraction + Rendered Pages + OCR + optional VLM Captioning
+            # Stage 4: Image Extraction (bbox caption pairing + logo filter) + OCR + optional VLM
             t0 = time.perf_counter()
-            self._set_stage(db, doc, "image_extraction", 50, timings, "Extracting embedded images, rendering visual/scanned pages, running OCR.")
+            self._set_stage(db, doc, "image_extraction", 50, timings, "Extracting figures (bbox-paired), filtering logos, running OCR.")
             extracted_images, rendered_paths = extract_images_from_pdf(
                 doc.storage_path,
                 document_id=doc.id,
@@ -230,6 +274,7 @@ class RagPipelineOrchestrator:
                 page_captions=page_captions,
                 render_visual_pages=True,
                 render_scanned_pages=scanned_pages,
+                reference_pages=reference_pages,
             )
 
             ocr_texts: dict[int, str] = {}
@@ -279,6 +324,7 @@ class RagPipelineOrchestrator:
                 source_url=doc.source_url,
                 is_ethiopian_source=doc.is_ethiopian_source,
                 ocr_pages=ocr_texts,
+                extracted_images=extracted_images,
                 chunk_size=chunk_size or settings.chunk_size,
                 chunk_overlap=chunk_overlap if chunk_overlap is not None else settings.chunk_overlap,
             )
@@ -299,6 +345,9 @@ class RagPipelineOrchestrator:
                 disease_fallback=doc.disease,
             )
             all_text_chunks = text_chunks + table_chunks + caption_chunks
+            all_doc_diseases = sorted({d for c in all_text_chunks if not c.is_reference for d in (c.diseases or [])})
+            doc.diseases = all_doc_diseases
+            doc.embedding_model = self.text_embedder.model_identifier
             timings.append({"key": "chunking", "duration_ms": int((time.perf_counter() - t0) * 1000)})
 
             # Stage 6: Embedding Generation (strictly separate pipelines)
@@ -309,7 +358,7 @@ class RagPipelineOrchestrator:
                 "embedding_generation",
                 80,
                 timings,
-                f"Generating {len(all_text_chunks)} text ({self.text_embedder.active_backend}) and {len(extracted_images)} image ({self.image_embedder.active_backend}) embeddings.",
+                f"Generating {len(all_text_chunks)} text ({self.text_embedder.model_identifier}) and {len(extracted_images)} image ({self.image_embedder.model_identifier}) embeddings.",
             )
             text_embeddings = self.text_embedder.embed_texts([c.text for c in all_text_chunks])
             image_embeddings = self.image_embedder.embed_image_paths([im.image_path for im in extracted_images])
@@ -330,6 +379,7 @@ class RagPipelineOrchestrator:
                             "document_id": c.document_id,
                             "crop": c.crop,
                             "disease": c.disease or "",
+                            "diseases": c.diseases,
                             "document_type": c.document_type,
                             "modality": c.modality,
                             "page_number": c.page_number,
@@ -338,7 +388,10 @@ class RagPipelineOrchestrator:
                             "source_url": c.source_url or "",
                             "is_ocr": c.is_ocr,
                             "is_ethiopian_source": c.is_ethiopian_source,
+                            "is_reference": c.is_reference,
+                            "parent_chunk_id": c.parent_chunk_id or "",
                             "linked_asset_id": c.linked_asset_id or "",
+                            "embedding_model": self.text_embedder.model_identifier,
                         }
                         for c in all_text_chunks
                     ],
@@ -364,6 +417,7 @@ class RagPipelineOrchestrator:
                             "disease": doc.disease or "",
                             "extraction_method": im.extraction_method,
                             "is_verified": False,
+                            "embedding_model": self.image_embedder.model_identifier,
                         }
                         for im in extracted_images
                     ],
@@ -415,6 +469,7 @@ class RagPipelineOrchestrator:
                         width=im.width,
                         height=im.height,
                         extraction_method=im.extraction_method,
+                        embedding_model=self.image_embedder.model_identifier,
                     )
                 )
 
@@ -450,6 +505,10 @@ class RagPipelineOrchestrator:
                         source_url=c.source_url,
                         is_ocr=c.is_ocr,
                         is_ethiopian_source=c.is_ethiopian_source,
+                        is_reference=c.is_reference,
+                        diseases=c.diseases,
+                        parent_chunk_id=c.parent_chunk_id,
+                        embedding_model=self.text_embedder.model_identifier,
                         linked_asset_id=c.linked_asset_id,
                         text=c.text,
                         token_count=c.token_count,
@@ -479,6 +538,7 @@ class RagPipelineOrchestrator:
             )
             db.commit()
             db.refresh(doc)
+            self.lexical_index.invalidate()
             logger.info(
                 "Indexed %s: %d chunks (%d tables), %d images, %d OCR pages in %d ms",
                 doc.id,
@@ -527,22 +587,23 @@ class RagPipelineOrchestrator:
         provider = settings.llm_provider.lower()
         if provider == "disabled":
             return None
-        try:
-            if provider == "openai_compatible" and settings.llm_base_url and settings.llm_api_key and settings.llm_model:
-                headers = {
-                    "Authorization": f"Bearer {settings.llm_api_key}",
-                    "Content-Type": "application/json",
-                }
-                payload = {
-                    "model": settings.llm_model,
-                    "messages": [
-                        {"role": "system", "content": RAG_SYSTEM_PROMPT},
-                        {"role": "user", "content": prompt},
-                    ],
-                    "temperature": 0.1,
-                }
-                with httpx.Client(timeout=45.0) as client:
-                    resp = client.post(
+        for attempt in range(2):
+            try:
+                if provider == "openai_compatible" and settings.llm_base_url and settings.llm_api_key and settings.llm_model:
+                    headers = {
+                        "Authorization": f"Bearer {settings.llm_api_key}",
+                        "Content-Type": "application/json",
+                    }
+                    payload = {
+                        "model": settings.llm_model,
+                        "messages": [
+                            {"role": "system", "content": RAG_SYSTEM_PROMPT},
+                            {"role": "user", "content": prompt},
+                        ],
+                        "temperature": 0.1,
+                        "max_tokens": 900,
+                    }
+                    resp = self._http_client.post(
                         f"{settings.llm_base_url.rstrip('/')}/chat/completions",
                         headers=headers,
                         json=payload,
@@ -550,19 +611,105 @@ class RagPipelineOrchestrator:
                     resp.raise_for_status()
                     return str(resp.json()["choices"][0]["message"]["content"]).strip()
 
-            if provider == "ollama" and settings.llm_base_url and settings.llm_model:
-                payload = {
-                    "model": settings.llm_model,
-                    "prompt": f"{RAG_SYSTEM_PROMPT}\n\n{prompt}",
-                    "stream": False,
-                }
-                with httpx.Client(timeout=60.0) as client:
-                    resp = client.post(f"{settings.llm_base_url.rstrip('/')}/api/generate", json=payload)
+                if provider == "ollama" and settings.llm_base_url and settings.llm_model:
+                    payload = {
+                        "model": settings.llm_model,
+                        "prompt": f"{RAG_SYSTEM_PROMPT}\n\n{prompt}",
+                        "stream": False,
+                        "options": {"temperature": 0.1, "num_predict": 900},
+                    }
+                    resp = self._http_client.post(f"{settings.llm_base_url.rstrip('/')}/api/generate", json=payload)
                     resp.raise_for_status()
                     return str(resp.json().get("response", "")).strip()
-        except Exception as exc:
-            logger.warning("LLM synthesis failed (%s); returning extractive evidence response.", exc)
+                return None
+            except Exception as exc:
+                if attempt == 0:
+                    continue
+                logger.warning("LLM synthesis failed (%s); returning extractive evidence response.", exc)
         return None
+
+    def _build_bounded_context(
+        self,
+        db: Session,
+        chunks: List[RetrievedChunk],
+        images: List[RetrievedImage],
+        *,
+        max_tokens: int,
+    ) -> tuple[str, str]:
+        """Build deduplicated, token-budgeted LLM context including parent expansion & matched figure captions."""
+        blocks: List[str] = []
+        raw_evidence_parts: List[str] = []
+        used_tokens = 0
+
+        # Optionally look up parent context snippets for top-2 hits
+        parent_map: dict[str, str] = {}
+        top_chunk_ids = [c.chunk_id for c in chunks[:2]]
+        if top_chunk_ids:
+            rows = db.query(TextChunkRecord).filter(TextChunkRecord.id.in_(top_chunk_ids)).all()
+            parent_ids = list({r.parent_chunk_id for r in rows if r.parent_chunk_id})
+            if parent_ids:
+                siblings = (
+                    db.query(TextChunkRecord)
+                    .filter(TextChunkRecord.parent_chunk_id.in_(parent_ids))
+                    .filter(TextChunkRecord.is_reference.is_(False))
+                    .all()
+                )
+                grouped: dict[str, list[TextChunkRecord]] = {}
+                for s in siblings:
+                    grouped.setdefault(s.parent_chunk_id or "", []).append(s)
+                for r in rows:
+                    if r.parent_chunk_id and r.parent_chunk_id in grouped:
+                        ordered = sorted(grouped[r.parent_chunk_id], key=lambda x: x.id)
+                        joined = "\n".join(x.text for x in ordered)
+                        if len(joined) <= 2200:
+                            parent_map[r.id] = joined
+
+        for i, c in enumerate(chunks):
+            body = parent_map.get(c.chunk_id, c.content) if i < 2 else c.content
+            header = (
+                f"[{i + 1}] ({'Ethiopian Guidance' if c.is_ethiopian_source else 'International Research'}, "
+                f"{c.modality}, {c.document_title}"
+                f"{f' — {c.section}' if c.section else ''}, p. {c.page_number})"
+            )
+            block = f"{header}\n{body}"
+            tok = estimate_tokens(block)
+            if blocks and used_tokens + tok > max_tokens:
+                # Try compact child content if expanded parent overflowed budget
+                compact = f"{header}\n{c.content}"
+                compact_tok = estimate_tokens(compact)
+                if used_tokens + compact_tok > max_tokens:
+                    break
+                block = compact
+                tok = compact_tok
+            blocks.append(block)
+            raw_evidence_parts.append(body)
+            used_tokens += tok
+
+        # Include matched PDF figures & verified labels in LLM prompt context
+        if images and used_tokens < max_tokens - 120:
+            fig_lines: List[str] = ["Related Figures (treat AI captions as unverified unless expert-verified):"]
+            for im in images[:3]:
+                status = f"Expert-Verified Label: {im.verified_disease_label}" if (im.is_verified and im.verified_disease_label) else "Unverified Figure"
+                cap = im.caption or "No caption"
+                ai = f" | AI obs: {im.ai_description[:200]}" if im.ai_description else ""
+                fig_lines.append(f"- {im.document_title}, p. {im.page_number} [{status}]: {cap}{ai}")
+            fig_block = "\n".join(fig_lines)
+            if used_tokens + estimate_tokens(fig_block) <= max_tokens:
+                blocks.append(fig_block)
+                raw_evidence_parts.append(fig_block)
+
+        return ("\n\n".join(blocks) if blocks else "None"), "\n".join(raw_evidence_parts)
+
+    @staticmethod
+    def _truncate_on_sentence(text: str, limit: int = 520) -> str:
+        cleaned = text.strip()
+        if len(cleaned) <= limit:
+            return cleaned
+        window = cleaned[:limit]
+        stop = max(window.rfind(". "), window.rfind(";\n"), window.rfind("\n"))
+        if stop >= limit // 2:
+            return window[: stop + 1].strip()
+        return window.rstrip() + "..."
 
     def _build_extractive_answer(
         self,
@@ -571,12 +718,26 @@ class RagPipelineOrchestrator:
         images: List[RetrievedImage],
         visual_observations: str,
         evidence_sufficient: bool,
+        *,
+        mismatch_warning: Optional[str] = None,
+        reasons: Optional[List[str]] = None,
     ) -> str:
+        if mismatch_warning:
+            return (
+                "**Crop Filter Mismatch**\n"
+                f"{mismatch_warning}\n\n"
+                "**Next Steps:**\n"
+                "- Switch the crop filter to **All Crops** or the matching host crop and rerun the query.\n"
+                "- Confirm the affected crop with a local agricultural extension agent (Development Agent / DA)."
+            )
         if not evidence_sufficient or not chunks:
+            detail_lines = "\n".join(f"- {r}" for r in (reasons or []))
+            details_block = f"\n\n**Diagnostics:**\n{detail_lines}" if detail_lines else ""
             return (
                 "**Insufficient Evidence**\n"
                 "The retrieved knowledge base evidence is not strong enough to confidently identify a crop disease "
-                "or recommend management steps for this query.\n\n"
+                "or recommend management steps for this query."
+                f"{details_block}\n\n"
                 "**Next Steps:**\n"
                 "- Upload additional verified Ethiopian or international extension guides for this crop.\n"
                 "- Consult a local agricultural extension agent (Development Agent / DA) with a clear photo or plant sample."
@@ -585,8 +746,9 @@ class RagPipelineOrchestrator:
         eth_chunks = [c for c in chunks if c.is_ethiopian_source]
         intl_chunks = [c for c in chunks if not c.is_ethiopian_source]
         top_excerpts = "\n".join(
-            f"- [{ 'Ethiopian' if c.is_ethiopian_source else 'International' } · {c.document_title}, p. {c.page_number}]: "
-            f"{c.content[:280].strip()}{'...' if len(c.content) > 280 else ''}"
+            f"- [{'Ethiopian' if c.is_ethiopian_source else 'International'} · {c.document_title}"
+            f"{f' — {c.section}' if c.section else ''}, p. {c.page_number}]: "
+            f"{self._truncate_on_sentence(c.content, 520)}"
             for c in chunks[:3]
         )
 
@@ -637,65 +799,98 @@ class RagPipelineOrchestrator:
         settings = get_settings()
         t0 = time.perf_counter()
 
+        clean_q = (question or "").strip()
+        qa = analyze_query(clean_q, crop)
+
         visual_obs = ""
         if image_path is not None and self.caption_service.is_configured:
             vlm_res = self.caption_service.describe_image(image_path)
             visual_obs = vlm_res.combined_description
 
-        chunks, images = self.retriever.hybrid_retrieve(
-            db,
-            question=question if mode in {"text", "multimodal"} else (question or None),
-            image_path=image_path if mode in {"image", "multimodal"} else None,
-            crop=crop,
-            disease=disease,
-            document_id=document_id,
-            top_k=top_k,
-            prioritize_ethiopian=prioritize_ethiopian,
-            visual_observations=visual_obs,
-        )
-        if not include_images and mode == "text":
-            images = []
+        want_images = include_images or mode in {"image", "multimodal"}
 
+        # If crop filter strictly contradicts the query (e.g. 'late blight' + 'maize'), avoid returning bogus chunks
+        if qa.crop_mismatch and mode == "text":
+            chunks: List[RetrievedChunk] = []
+            images: List[RetrievedImage] = []
+            hit_counts = {"dense_hits": 0, "lexical_hits": 0, "image_hits": 0}
+        else:
+            chunks, images, hit_counts = self.retriever.hybrid_retrieve(
+                db,
+                question=clean_q if mode in {"text", "multimodal"} else (clean_q or None),
+                image_path=image_path if mode in {"image", "multimodal"} else None,
+                crop=crop,
+                disease=disease,
+                document_id=document_id,
+                top_k=top_k,
+                prioritize_ethiopian=prioritize_ethiopian,
+                visual_observations=visual_obs,
+                include_images=want_images,
+                query_analysis=qa,
+            )
+
+        validation = validate_evidence(
+            qa,
+            chunks,
+            min_confidence_score=settings.min_confidence_score,
+        )
+        evidence_sufficient = validation.evidence_sufficient
         max_score = max((c.score for c in chunks), default=0.0)
-        evidence_sufficient = bool(chunks) and max_score >= settings.min_confidence_score
 
         eth_count = sum(1 for c in chunks if c.is_ethiopian_source)
         intl_count = len(chunks) - eth_count
-        citations = format_citations_list(chunks, images)
+        # Suppress misleading citations when evidence failed validation or crop mismatched
+        citations = format_citations_list(chunks, images) if evidence_sufficient else []
 
-        context_blocks = [
-            f"[{i+1}] ({'Ethiopian Guidance' if c.is_ethiopian_source else 'International Research'}, "
-            f"{c.modality}, {c.document_title}, p. {c.page_number})\n{c.content}"
-            for i, c in enumerate(chunks)
-        ]
-        prompt = (
-            f"Farmer/Admin Question: {question}\n"
-            f"Image Analysis (Unverified): {visual_obs or 'None provided'}\n\n"
-            f"Retrieved Evidence:\n" + ("\n\n".join(context_blocks) if context_blocks else "None")
+        guardrail_warnings: List[str] = []
+        context_text, raw_evidence_text = self._build_bounded_context(
+            db,
+            chunks,
+            images,
+            max_tokens=settings.max_context_tokens,
         )
+        prompt = (
+            f"Farmer/Admin Question: {clean_q or 'Analyze the uploaded plant image.'}\n"
+            f"Detected Intent: {qa.intent} | Language: {qa.language}\n"
+            f"Image Analysis (Unverified): {visual_obs or 'None provided'}\n\n"
+            f"Retrieved Evidence:\n{context_text}"
+        )
+
         llm_answer = self._call_llm(prompt) if evidence_sufficient else None
         if llm_answer:
-            answer = llm_answer
+            answer, dosage_warnings = apply_dosage_guard(llm_answer, raw_evidence_text)
+            cit_warnings = verify_citations(answer, chunks, images)
+            guardrail_warnings.extend(dosage_warnings + cit_warnings)
             generation_mode = f"llm-{settings.llm_provider}"
         else:
-            answer = self._build_extractive_answer(question, chunks, images, visual_obs, evidence_sufficient)
+            answer = self._build_extractive_answer(
+                clean_q or "Uploaded plant image visual search",
+                chunks,
+                images,
+                visual_obs,
+                evidence_sufficient,
+                mismatch_warning=qa.mismatch_warning if not validation.crop_compatible else None,
+                reasons=validation.reasons,
+            )
             generation_mode = "extractive-no-llm"
 
-        possible_disease = next((c.disease for c in chunks if c.disease), None)
+        possible_disease = next((c.disease for c in chunks if c.disease), None) or (
+            qa.detected_diseases[0] if evidence_sufficient and qa.detected_diseases else None
+        )
         latency_ms = int((time.perf_counter() - t0) * 1000)
         actual_mode: Any = mode if mode in {"text", "image", "multimodal"} else "text"
 
         return RagQueryResponse(
             query_id=f"q-{uuid.uuid4().hex[:10]}",
             mode=actual_mode,
-            question=question,
+            question=clean_q,
             crop_filter=crop or "all",
             generated_answer=answer,
             possible_disease=possible_disease,
             evidence_sufficient=evidence_sufficient,
             ethiopian_evidence_count=eth_count,
             international_evidence_count=intl_count,
-            confidence=round(max_score, 2),
+            confidence=round(max_score, 2) if chunks else 0.0,
             latency_ms=latency_ms,
             generation_mode=generation_mode,
             text_embedding_backend=self.text_embedder.reported_model_name,
@@ -708,4 +903,15 @@ class RagPipelineOrchestrator:
                 "or invent chemical dosages. Confirm treatments with local Ethiopian agricultural extension agents."
             ),
             is_mock=False,
+            retrieval_strength=validation.retrieval_strength,
+            support_status=validation.support_status,
+            evidence_coverage=validation.evidence_coverage,
+            crop_compatible=validation.crop_compatible,
+            mismatch_warning=qa.mismatch_warning,
+            reranker_backend=self.reranker.active_backend,
+            dense_hits_count=hit_counts["dense_hits"],
+            lexical_hits_count=hit_counts["lexical_hits"],
+            evidence_reasons=validation.reasons,
+            guardrail_warnings=guardrail_warnings,
+            query_analysis=qa.to_dict(),
         )
