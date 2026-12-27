@@ -8,8 +8,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements-ml.txt ./
+ARG INSTALL_ML=false
+RUN pip install --no-cache-dir -r requirements.txt && \
+    if [ "$INSTALL_ML" = "true" ]; then pip install --no-cache-dir -r requirements-ml.txt; \
+    else pip install --no-cache-dir pytesseract>=0.3.13; fi
 
 COPY app ./app
 COPY scripts ./scripts

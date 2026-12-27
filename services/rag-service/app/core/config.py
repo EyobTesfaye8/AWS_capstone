@@ -48,10 +48,11 @@ class Settings(BaseSettings):
     use_docling: bool = False
     ocr_provider: str = "auto"  # auto | tesseract | paddleocr | disabled
     ocr_min_chars_threshold: int = 80
-    render_dpi: int = 150
+    render_dpi: int = 200
     min_image_width: int = 80
     min_image_height: int = 80
     max_rendered_pages_per_doc: int = 20
+    exclude_references_from_search: bool = True
 
     # Vector DB
     vector_store_backend: str = "auto"  # auto | chromadb | local_numpy
@@ -64,12 +65,18 @@ class Settings(BaseSettings):
     image_embedding_backend: str = "auto"  # auto | siglip | clip | local_fallback
     image_embedding_model: str = "google/siglip-base-patch16-224"
 
-    # Hybrid retrieval (Reciprocal Rank Fusion)
+    # Hybrid retrieval (Dense + BM25 + optional Image Bridge via RRF) & Reranking
     rrf_k: int = 60
-    rrf_text_weight: float = 0.6
-    rrf_image_weight: float = 0.4
-    ethiopian_source_boost: float = 0.15
+    rrf_text_weight: float = 0.55
+    rrf_lexical_weight: float = 0.45
+    rrf_image_weight: float = 0.35
+    enable_bm25: bool = True
+    reranker_backend: str = "auto"  # auto | cross-encoder | heuristic | disabled
+    reranker_model: str = "BAAI/bge-reranker-base"
+    ethiopian_source_boost: float = 0.05
+    min_retrieval_score: float = 0.12
     min_confidence_score: float = 0.35
+    max_context_tokens: int = 3000
 
     # External Vision-Language Model (image analysis / captioning)
     vlm_provider: str = "disabled"  # disabled | openai_compatible | ollama

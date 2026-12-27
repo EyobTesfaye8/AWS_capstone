@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -50,12 +50,43 @@ def get_session_factory() -> sessionmaker[Session]:
     return _SessionLocal
 
 
+def _ensure_sqlite_columns(engine: Engine) -> None:
+    """Idempotently add newly introduced columns to existing local SQLite databases."""
+    if not str(engine.url).startswith("sqlite"):
+        return
+    inspector = inspect(engine)
+    additions: dict[str, list[tuple[str, str]]] = {
+        "rag_documents": [
+            ("diseases", "JSON NOT NULL DEFAULT '[]'"),
+            ("embedding_model", "VARCHAR(160)"),
+        ],
+        "rag_extracted_images": [
+            ("embedding_model", "VARCHAR(160)"),
+        ],
+        "rag_text_chunks": [
+            ("is_reference", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("diseases", "JSON NOT NULL DEFAULT '[]'"),
+            ("parent_chunk_id", "VARCHAR(160)"),
+            ("embedding_model", "VARCHAR(160)"),
+        ],
+    }
+    with engine.begin() as conn:
+        for table_name, cols in additions.items():
+            if not inspector.has_table(table_name):
+                continue
+            existing = {c["name"] for c in inspector.get_columns(table_name)}
+            for col_name, col_ddl in cols:
+                if col_name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
+
+
 def init_db(database_url: str | None = None) -> None:
-    """Create all ORM tables if they do not exist."""
+    """Create all ORM tables if they do not exist and apply additive SQLite migrations."""
     from app.models import document as _models  # noqa: F401
 
     engine = configure_database(database_url) if database_url else get_engine()
     Base.metadata.create_all(bind=engine)
+    _ensure_sqlite_columns(engine)
 
 
 def dispose_db() -> None:

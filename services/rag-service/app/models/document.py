@@ -36,6 +36,8 @@ class DocumentRecord(Base):
     crop: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     document_type: Mapped[str] = mapped_column(String(64), nullable=False, default="agricultural_research")
     disease: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, index=True)
+    diseases: Mapped[List[str]] = mapped_column(JSON, nullable=False, default=list)
+    embedding_model: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
 
     author: Mapped[str] = mapped_column(String(300), nullable=False, default="Unknown Author")
     publication_year: Mapped[int] = mapped_column(Integer, nullable=False, default=2024)
@@ -130,6 +132,7 @@ class ExtractedImageRecord(Base):
     width: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     height: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     extraction_method: Mapped[str] = mapped_column(String(32), nullable=False, default="embedded")
+    embedding_model: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     document: Mapped[DocumentRecord] = relationship(back_populates="images")
@@ -173,6 +176,10 @@ class TextChunkRecord(Base):
     source_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
     is_ocr: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_ethiopian_source: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_reference: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    diseases: Mapped[List[str]] = mapped_column(JSON, nullable=False, default=list)
+    parent_chunk_id: Mapped[Optional[str]] = mapped_column(String(160), nullable=True, index=True)
+    embedding_model: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     linked_asset_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     token_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
