@@ -1,0 +1,25 @@
+# Production ML / Vector DB / OCR Dependencies (Python 3.11-3.13 recommended)
+# Install alongside requirements.txt:
+#   pip install -r requirements.txt -r requirements-ml.txt
+
+# Vector Database
+chromadb>=0.5.20
+
+# PostgreSQL driver
+psycopg[binary]>=3.2.0
+
+# Text Embeddings (BAAI/bge-m3) & Cross-Encoder Reranker (BAAI/bge-reranker-base)
+sentence-transformers>=3.2.0
+torch>=2.4.0
+transformers>=4.46.0
+
+# Lexical Retrieval (optional accelerator; pure-Python BM25Okapi works without it)
+rank-bm25>=0.2.2
+
+# OCR (pytesseract wraps the system tesseract-ocr binary installed in Dockerfile)
+pytesseract>=0.3.13
+
+# Optional advanced layout / multilingual OCR (install separately if needed):
+# docling>=2.10.0
+# paddleocr>=2.9.0
+# FlagEmbedding>=1.2.10

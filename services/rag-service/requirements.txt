@@ -1,0 +1,50 @@
+# --- Core API & Configuration ---
+fastapi>=0.115.0
+uvicorn>=0.32.0
+pydantic>=2.9.0
+pydantic-settings>=2.6.0
+python-dotenv>=1.0.1
+python-multipart>=0.0.18
+httpx>=0.28.0
+numpy>=2.0.0
+Pillow>=10.4.0
+
+# --- Database (PostgreSQL in production; SQLite supported locally) ---
+SQLAlchemy>=2.0.36
+# Uncomment for PostgreSQL connections:
+# psycopg[binary]>=3.2.0
+
+# --- PDF Parsing & LangChain Orchestration ---
+PyMuPDF>=1.24.10
+langchain>=0.3.0
+langchain-core>=0.3.0
+langchain-community>=0.3.0
+langchain-text-splitters>=0.3.0
+
+# --- Vector Database (Pinecone Serverless primary cloud backend; ChromaDB optional) ---
+# Verified compatible with Python 3.15.2 (pure-Python SDK + cp315 orjson wheel).
+pinecone>=8.1.2,<9.0.0
+# Note: Use Python 3.11–3.13 for prebuilt chromadb/docling/paddleocr wheels.
+# When neither Pinecone nor chromadb is configured/available in local dev, the service
+# uses the local NumPy/JSON backup store and reports the active backend in /health.
+# chromadb>=0.5.20
+
+# --- Optional Production Multimodal / ML Dependencies ---
+# Text embeddings (BAAI/bge-m3):
+# sentence-transformers>=3.2.0
+# langchain-huggingface>=0.1.0
+# FlagEmbedding>=1.2.10
+#
+# Image embeddings (CLIP / SigLIP):
+# torch>=2.4.0
+# transformers>=4.46.0
+#
+# Advanced PDF layout extraction (optional alongside PyMuPDF):
+# docling>=2.10.0
+#
+# OCR for scanned PDFs (requires system Tesseract or PaddleOCR runtime):
+# pytesseract>=0.3.13
+# paddleocr>=2.9.0
+
+# --- Testing ---
+pytest>=8.3.0

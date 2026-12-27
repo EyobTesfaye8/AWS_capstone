@@ -41,6 +41,8 @@ services/rag-service/knowledge_base/raw_documents/*
 !services/rag-service/knowledge_base/raw_documents/.gitkeep
 services/rag-service/knowledge_base/processed/*
 !services/rag-service/knowledge_base/processed/.gitkeep
+services/rag-service/storage/*
+!services/rag-service/storage/.gitkeep
 
 # Node.js / TypeScript (backend)
 node_modules/

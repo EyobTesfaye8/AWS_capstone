@@ -1,0 +1,65 @@
+services:
+  rag-service:
+    build:
+      context: ./services/rag-service
+      dockerfile: Dockerfile
+      args:
+        INSTALL_ML: "true"
+        INSTALL_CHROMA: "false"
+    image: farmplant-rag:latest
+    container_name: farmplant-rag
+    restart: unless-stopped
+    # Secrets (PINECONE_API_KEY, DATABASE_URL, ADMIN_API_KEY) MUST be supplied at runtime via .env
+    # or host environment / AWS SSM Parameter Store — never embedded in the image.
+    env_file:
+      - ./services/rag-service/.env
+    environment:
+      APP_ENV: production
+      APP_HOST: 0.0.0.0
+      APP_PORT: "8000"
+      HF_HOME: /models/hf_cache
+      VECTOR_STORE_BACKEND: ${VECTOR_STORE_BACKEND:-pinecone}
+      TEXT_EMBEDDING_MODEL: ${TEXT_EMBEDDING_MODEL:-BAAI/bge-m3}
+      IMAGE_EMBEDDING_MODEL: ${IMAGE_EMBEDDING_MODEL:-google/siglip-base-patch16-224}
+      RERANKER_MODEL: ${RERANKER_MODEL:-cross-encoder/ms-marco-MiniLM-L-6-v2}
+      TOKENIZERS_PARALLELISM: "false"
+      OMP_NUM_THREADS: "2"
+    # Bind localhost only; terminate TLS & expose publicly via Nginx reverse proxy
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - rag_storage:/app/storage
+      - rag_models:/models
+      - rag_chroma_backup:/app/chroma_db
+    mem_limit: 6g
+    cpus: 2.0
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=8).read()",
+        ]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    networks:
+      - farmplant-net
+
+volumes:
+  rag_storage:
+  rag_models:
+  rag_chroma_backup:
+
+networks:
+  farmplant-net:
+    driver: bridge
