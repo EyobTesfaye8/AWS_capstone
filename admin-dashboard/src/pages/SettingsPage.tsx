@@ -104,7 +104,7 @@ export function SettingsPage() {
             <h2 className="text-sm font-semibold text-slate-900">Multimodal RAG Parameters</h2>
             <p className="mt-0.5 text-xs text-slate-500">
               Sent as processing options when triggering <code className="rounded bg-slate-100 px-1">/process</code>.
-              Model names are configured on the FastAPI backend.
+              Model names and Pinecone credentials are configured strictly on the FastAPI backend (never exposed to the frontend).
             </p>
           </div>
 

@@ -223,9 +223,32 @@ export interface VectorChunkRecord {
   created_at: string;
 }
 
+export interface MigrationStatusSummary {
+  status: string;
+  updated_at?: string | null;
+  text_index?: string | null;
+  image_index?: string | null;
+  text_migrated?: number;
+  text_skipped?: number;
+  text_failed?: number;
+  image_migrated?: number;
+  image_skipped?: number;
+  image_failed?: number;
+  dry_run?: boolean;
+  error?: string | null;
+}
+
 export interface VectorStoreStatistics {
   vector_store_backend?: string;
   is_fallback?: boolean;
+  connected?: boolean | null;
+  vector_counts_available?: boolean;
+  text_index_name?: string | null;
+  image_index_name?: string | null;
+  text_dimension?: number | null;
+  image_dimension?: number | null;
+  migration_status?: MigrationStatusSummary | null;
+  last_error?: string | null;
   total_text_vectors: number;
   total_image_vectors: number;
   indexed_document_count: number;
@@ -292,8 +315,17 @@ export interface RagHealthResponse {
   vector_store: {
     backend: string;
     is_fallback: boolean;
-    text_vectors: number;
-    image_vectors: number;
+    connected?: boolean | null;
+    text_index?: string | null;
+    image_index?: string | null;
+    text_namespace?: string | null;
+    image_namespace?: string | null;
+    text_dimension?: number | null;
+    image_dimension?: number | null;
+    text_vectors: number | null;
+    image_vectors: number | null;
+    error?: string | null;
+    migration?: MigrationStatusSummary | null;
   };
   embeddings: {
     text_backend: string;

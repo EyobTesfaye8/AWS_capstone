@@ -38,7 +38,7 @@ export function VectorDatabasePage() {
   const [confirmAction, setConfirmAction] = useState<'reindex' | 'rebuild' | null>(null);
   const [runningAction, setRunningAction] = useState(false);
 
-  if (loading) return <LoadingState message="Loading ChromaDB vector statistics..." />;
+  if (loading) return <LoadingState message="Loading vector store statistics..." />;
   if (error || !data) {
     return (
       <ErrorState
@@ -47,6 +47,15 @@ export function VectorDatabasePage() {
       />
     );
   }
+
+  const isPinecone = data.vector_store_backend === 'pinecone';
+  const countsAvailable = data.vector_counts_available !== false;
+  const migration = data.migration_status ?? null;
+  const backendLabel = isPinecone
+    ? 'Pinecone'
+    : data.vector_store_backend === 'chromadb'
+      ? 'ChromaDB'
+      : 'Local Store';
 
   const filteredChunks = data.sample_chunks.filter((chunk) => {
     if (collectionFilter !== 'all' && chunk.collection !== collectionFilter) return false;
@@ -104,9 +113,43 @@ export function VectorDatabasePage() {
             <span className="font-semibold text-slate-900">
               Backend: <code className="font-mono">{data.vector_store_backend || 'connected'}</code>
             </span>
+            {data.connected !== undefined && data.connected !== null && (
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                  data.connected
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    : 'border-red-200 bg-red-50 text-red-700'
+                }`}
+              >
+                {data.connected ? 'CONNECTED' : 'DISCONNECTED'}
+              </span>
+            )}
             {data.is_fallback && (
               <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
                 Local fallback active
+              </span>
+            )}
+            {isPinecone && data.text_index_name && (
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] text-slate-700">
+                Text: {data.text_index_name} ({data.text_dimension ?? '?'}d)
+              </span>
+            )}
+            {isPinecone && data.image_index_name && (
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] text-slate-700">
+                Images: {data.image_index_name} ({data.image_dimension ?? '?'}d)
+              </span>
+            )}
+            {migration && (
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                  migration.status === 'completed'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    : migration.status === 'completed_with_errors'
+                      ? 'border-amber-200 bg-amber-50 text-amber-800'
+                      : 'border-slate-200 bg-slate-100 text-slate-700'
+                }`}
+              >
+                Migration: {migration.status} ({migration.text_migrated ?? 0}T / {migration.image_migrated ?? 0}I)
               </span>
             )}
             {data.ocr_provider && (
@@ -149,19 +192,34 @@ export function VectorDatabasePage() {
         </div>
       )}
 
+      {/* Backend error alert (sanitized server-side; never exposes secrets) */}
+      {data.last_error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
+          <span className="font-semibold">Vector store diagnostic:</span> {data.last_error}
+        </div>
+      )}
+
       {/* Top KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Total Text Vectors"
-          value={data.total_text_vectors}
-          hint="Collection: agricultural_text"
+          value={countsAvailable ? data.total_text_vectors : 'N/A'}
+          hint={
+            isPinecone && data.text_index_name
+              ? `Index: ${data.text_index_name}`
+              : 'Collection: agricultural_text'
+          }
           icon={<Database className="h-5 w-5" />}
           tone="green"
         />
         <StatCard
           label="Total Image Vectors"
-          value={data.total_image_vectors}
-          hint="Collection: agricultural_images"
+          value={countsAvailable ? data.total_image_vectors : 'N/A'}
+          hint={
+            isPinecone && data.image_index_name
+              ? `Index: ${data.image_index_name}`
+              : 'Collection: agricultural_images'
+          }
           icon={<ImageIcon className="h-5 w-5" />}
           tone="blue"
         />
@@ -208,9 +266,13 @@ export function VectorDatabasePage() {
                   )}
                 </div>
                 <div>
-                  <h2 className="font-mono text-sm font-bold text-slate-900">{col.name}</h2>
+                  <h2 className="font-mono text-sm font-bold text-slate-900">
+                    {isPinecone
+                      ? (col.modality === 'text' ? data.text_index_name : data.image_index_name) || col.name
+                      : col.name}
+                  </h2>
                   <p className="text-xs capitalize text-slate-500">
-                    ChromaDB {col.modality} collection
+                    {backendLabel} {col.modality} index
                   </p>
                 </div>
               </div>
@@ -236,7 +298,7 @@ export function VectorDatabasePage() {
               <div>
                 <p className="text-slate-500">Vectors</p>
                 <p className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
-                  {col.total_vectors.toLocaleString()}
+                  {countsAvailable ? col.total_vectors.toLocaleString() : 'N/A'}
                 </p>
               </div>
               <div>
