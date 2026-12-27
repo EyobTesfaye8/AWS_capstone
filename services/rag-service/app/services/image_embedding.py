@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
-import fitz
+try:
+    import pymupdf as fitz
+except ImportError:
+    import fitz
 import numpy as np
 
 from app.core.config import get_settings
@@ -11,12 +14,16 @@ from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
+FALLBACK_IMAGE_MODEL_ID = "local-histogram-v2-centered"
+
 
 class ImageEmbeddingService:
     """
     Visual embedding pipeline targeting SigLIP or CLIP (strictly separate vector space from BGE-M3).
-    When torch / transformers are unavailable, falls back to a deterministic normalized RGB+texture
-    histogram descriptor (192-d) and explicitly sets is_fallback=True.
+    Supports batched image encoding AND text-to-image query encoding when SigLIP/CLIP is loaded.
+    When torch / transformers are unavailable, falls back to a mean-centered RGB+texture histogram
+    descriptor (192-d) to avoid positive-orthant similarity collapse (0.85-0.97 across unrelated images),
+    and explicitly sets is_fallback=True.
     """
 
     def __init__(self, backend: str | None = None, model_name: str | None = None) -> None:
@@ -65,15 +72,23 @@ class ImageEmbeddingService:
         return self._is_fallback
 
     @property
+    def supports_text_to_image(self) -> bool:
+        return (not self._is_fallback) and self._model is not None and self._processor is not None
+
+    @property
     def dimensions(self) -> int:
         return self._dimensions
 
     @property
+    def model_identifier(self) -> str:
+        return self.model_name if not self._is_fallback else FALLBACK_IMAGE_MODEL_ID
+
+    @property
     def reported_model_name(self) -> str:
-        return self.model_name if not self._is_fallback else f"local-histogram-fallback (target: {self.model_name})"
+        return self.model_name if not self._is_fallback else f"{FALLBACK_IMAGE_MODEL_ID} (target: {self.model_name})"
 
     def _fallback_embed_array(self, arr: np.ndarray) -> List[float]:
-        """Compute L2-normalized RGB histogram (96) + luma (32) + 4x4 grid RGB means (48) + edge variance (16)."""
+        """Compute zero-centered L2-normalized RGB histogram (96) + luma (32) + 4x4 grid RGB (48) + edge (16)."""
         r_hist, _ = np.histogram(arr[:, :, 0], bins=32, range=(0.0, 1.0))
         g_hist, _ = np.histogram(arr[:, :, 1], bins=32, range=(0.0, 1.0))
         b_hist, _ = np.histogram(arr[:, :, 2], bins=32, range=(0.0, 1.0))
@@ -98,14 +113,18 @@ class ImageEmbeddingService:
                 grid_feats.extend(patch.mean(axis=(0, 1)).tolist())
                 edge_feats.append(float(grad[r0:r1, c0:c1].mean()))
 
+        # Center each sub-descriptor around its mean so vectors span all orthants instead of clustering at 0.90+
+        def _center(x: np.ndarray) -> np.ndarray:
+            return x - float(x.mean())
+
         vec = np.concatenate(
             [
-                r_hist.astype(np.float32) / (r_hist.sum() + 1e-6),
-                g_hist.astype(np.float32) / (g_hist.sum() + 1e-6),
-                b_hist.astype(np.float32) / (b_hist.sum() + 1e-6),
-                l_hist.astype(np.float32) / (l_hist.sum() + 1e-6),
-                np.asarray(grid_feats, dtype=np.float32),
-                np.asarray(edge_feats, dtype=np.float32),
+                _center(r_hist.astype(np.float32) / (r_hist.sum() + 1e-6)),
+                _center(g_hist.astype(np.float32) / (g_hist.sum() + 1e-6)),
+                _center(b_hist.astype(np.float32) / (b_hist.sum() + 1e-6)),
+                _center(l_hist.astype(np.float32) / (l_hist.sum() + 1e-6)),
+                _center(np.asarray(grid_feats, dtype=np.float32)),
+                _center(np.asarray(edge_feats, dtype=np.float32)),
             ]
         )
         norm = float(np.linalg.norm(vec))
@@ -114,7 +133,7 @@ class ImageEmbeddingService:
         return vec.tolist()
 
     def _load_rgb_array(self, image_path: Path | str) -> np.ndarray:
-        """Load an image into a normalized (H, W, 3) float32 array using Pillow or PyMuPDF fallback."""
+        """Load an image into a consistent (128, 128, 3) float32 array using Pillow or PyMuPDF fallback."""
         try:
             from PIL import Image  # type: ignore[import-not-found]
 
@@ -123,26 +142,54 @@ class ImageEmbeddingService:
                 return np.asarray(rgb, dtype=np.float32) / 255.0
         except ImportError:
             pix = fitz.Pixmap(str(image_path))
-            if pix.n - pix.alpha != 3:
-                pix = fitz.Pixmap(fitz.csRGB, pix)
-            elif pix.alpha:
+            if pix.n - pix.alpha != 3 or pix.alpha:
                 pix = fitz.Pixmap(fitz.csRGB, pix)
             arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)[:, :, :3]
-            return arr.astype(np.float32) / 255.0
+            # Nearest-neighbor resize to (128, 128) for deterministic parity without Pillow
+            ys = np.linspace(0, max(0, pix.height - 1), 128).astype(int)
+            xs = np.linspace(0, max(0, pix.width - 1), 128).astype(int)
+            resized = arr[np.ix_(ys, xs)]
+            return resized.astype(np.float32) / 255.0
 
     def embed_image_path(self, image_path: Path | str) -> List[float]:
+        return self.embed_image_paths([image_path])[0]
+
+    def embed_image_paths(self, paths: List[Path | str], batch_size: int = 16) -> List[List[float]]:
+        if not paths:
+            return []
         if self._model is not None and self._processor is not None and not self._is_fallback:
             import torch  # type: ignore[import-not-found]
             from PIL import Image  # type: ignore[import-not-found]
 
-            with Image.open(image_path) as img:
-                rgb = img.convert("RGB")
-                inputs = self._processor(images=rgb, return_tensors="pt")
+            results: List[List[float]] = []
+            for start in range(0, len(paths), batch_size):
+                batch_paths = paths[start : start + batch_size]
+                imgs = []
+                for p in batch_paths:
+                    with Image.open(p) as im:
+                        imgs.append(im.convert("RGB").copy())
+                inputs = self._processor(images=imgs, return_tensors="pt")
+                with torch.no_grad():
+                    features = self._model.get_image_features(**inputs)
+                    features = features / features.norm(p=2, dim=-1, keepdim=True)
+                arr = features.cpu().numpy().astype(np.float32)
+                results.extend(v.tolist() for v in arr)
+            return results
+        return [self._fallback_embed_array(self._load_rgb_array(p)) for p in paths]
+
+    def embed_text_query(self, text: str) -> Optional[List[float]]:
+        """Encode a text query into SigLIP/CLIP shared image-text space (returns None on fallback)."""
+        if not self.supports_text_to_image or not text or not text.strip():
+            return None
+        try:
+            import torch  # type: ignore[import-not-found]
+
+            padding = "max_length" if self._active_backend == "siglip" else True
+            inputs = self._processor(text=[text.strip()], padding=padding, truncation=True, return_tensors="pt")
             with torch.no_grad():
-                features = self._model.get_image_features(**inputs)
+                features = self._model.get_text_features(**inputs)
                 features = features / features.norm(p=2, dim=-1, keepdim=True)
             return features[0].cpu().numpy().astype(np.float32).tolist()
-        return self._fallback_embed_array(self._load_rgb_array(image_path))
-
-    def embed_image_paths(self, paths: List[Path | str]) -> List[List[float]]:
-        return [self.embed_image_path(p) for p in paths]
+        except Exception as exc:
+            logger.debug("Text-to-image embedding skipped: %s", exc)
+            return None
