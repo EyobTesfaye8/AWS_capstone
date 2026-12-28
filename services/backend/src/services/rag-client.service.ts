@@ -2,6 +2,58 @@ import { z } from 'zod';
 import { servicesConfig } from '../config/services';
 import { ServiceUnavailableError } from '../utils/errors.util';
 import { fetchJsonValidated } from '../utils/http-client.util';
+import { logger } from '../utils/logger.util';
+
+export interface RagPassage {
+  chunk_id: string;
+  text: string;
+  source_title: string;
+  source_url: string;
+  relevance_score: number;
+}
+
+const ragPassageSchema = z.object({
+  chunk_id: z.string(),
+  text: z.string(),
+  source_title: z.string(),
+  source_url: z.string(),
+  relevance_score: z.number().finite().min(0).max(1),
+});
+
+export function normalizeRagPassages(raw: unknown): RagPassage[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const record = raw as Record<string, unknown>;
+  const candidates = Array.isArray(record.passages)
+    ? record.passages
+    : Array.isArray(record.results)
+      ? record.results
+      : [];
+
+  const passages: RagPassage[] = [];
+  for (const item of candidates) {
+    const parsed = ragPassageSchema.safeParse(item);
+    if (parsed.success) {
+      passages.push(parsed.data);
+    }
+  }
+  return passages;
+}
+
+export async function tryRetrievePassagesForAgent(
+  params: ProtocolSearchParams,
+  requestId?: string,
+): Promise<RagPassage[]> {
+  if (!servicesConfig.rag.isConfigured) {
+    return [];
+  }
+  try {
+    const raw = await searchProtocols(params, requestId);
+    return normalizeRagPassages(raw);
+  } catch (err) {
+    logger.warn({ err, requestId }, 'RAG lookup failed; passing empty passages to agent');
+    return [];
+  }
+}
 
 export interface ProtocolSearchParams {
   q?: string;

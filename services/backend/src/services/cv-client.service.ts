@@ -80,11 +80,17 @@ export async function predictCropImage(params: {
     formData.append('crop_hint', trimmedHint);
   }
 
+  const headers: Record<string, string> = {};
+  if (servicesConfig.cv.apiKey) {
+    headers['X-API-Key'] = servicesConfig.cv.apiKey;
+  }
+
   const raw = await fetchJsonValidated(
     `${servicesConfig.cv.baseUrl}/predict`,
     rawCvServiceResponseSchema,
     {
       method: 'POST',
+      headers,
       body: formData,
       timeoutMs: servicesConfig.cv.timeoutMs,
       serviceName: servicesConfig.cv.name,

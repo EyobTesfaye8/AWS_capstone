@@ -3,11 +3,13 @@ import { servicesConfig } from '../config/services';
 import type {
   AgentChatResponse,
   AgentDiagnosisResponse,
+  Citation,
   CvServiceResponse,
 } from '../types/scan.types';
 import type { WeatherSnapshot } from '../types/weather.types';
 import { ServiceUnavailableError } from '../utils/errors.util';
 import { fetchJsonValidated } from '../utils/http-client.util';
+import type { RagPassage } from './rag-client.service';
 
 export interface AgentScanContext {
   farm_region: string;
@@ -16,26 +18,47 @@ export interface AgentScanContext {
   farmer_notes: string | null;
 }
 
-const citationSchema = z.object({
-  source_title: z.string(),
-  source_url: z.string(),
-});
+interface AgentWeatherContext {
+  temperature_c: number | null;
+  humidity_percent: number | null;
+  rainfall_probability: number | null;
+  source: string | null;
+  observed_at: string | null;
+}
 
-const rawAgentDiagnosisSchema = z.object({
-  diagnosis_summary: z.string(),
-  needs_expert_escalation: z.boolean(),
-  treatment_steps: z.array(z.string()),
-  dosage_and_timing: z.string().nullable().optional(),
-  preventive_measures: z.array(z.string()).optional(),
-  uncertainty_notice: z.string().nullable().optional(),
-  citations: z.array(citationSchema),
-});
+interface AgentAssessRequest {
+  scan_id: string;
+  farm_id: string;
+  crop: string;
+  growth_stage: string | null;
+  cv_result: {
+    quality_passed: boolean;
+    quality_issue: string | null;
+    crop: string;
+    predictions: Array<{
+      label: string;
+      category: string;
+      confidence: number;
+      bbox: number[];
+    }>;
+  };
+  rag_result: {
+    passages: RagPassage[];
+  };
+  weather: AgentWeatherContext;
+  user_question: string | null;
+}
 
-const rawAgentChatSchema = z.object({
-  reply: z.string(),
-  citations: z.array(citationSchema).optional(),
-  refused: z.boolean().optional(),
-  refusal_reason: z.string().nullable().optional(),
+const agentOutputSchema = z.object({
+  scan_id: z.string(),
+  status: z.string(),
+  diagnosis: z.string().nullable().optional(),
+  confidence: z.number().finite().min(0).max(1).nullable().optional(),
+  explanation: z.string(),
+  recommendations: z.array(z.string()).optional(),
+  sources: z.array(z.string()).optional(),
+  warning: z.string().nullable().optional(),
+  needs_expert_review: z.boolean().optional(),
 });
 
 function assertAgentConfigured(): void {
@@ -44,51 +67,156 @@ function assertAgentConfigured(): void {
   }
 }
 
-export async function generateDiagnosis(
-  payload: {
-    scan_context: AgentScanContext;
-    cv_result: CvServiceResponse;
-    weather: WeatherSnapshot;
-    confidence_threshold: number;
-  },
+function toAgentWeather(weather: WeatherSnapshot): AgentWeatherContext {
+  if (weather.status === 'ok') {
+    return {
+      temperature_c: weather.temperature_c,
+      humidity_percent: weather.relative_humidity_pct,
+      rainfall_probability: weather.precipitation_probability_pct,
+      source: weather.provider,
+      observed_at: weather.fetched_at,
+    };
+  }
+  return {
+    temperature_c: null,
+    humidity_percent: null,
+    rainfall_probability: null,
+    source: weather.provider,
+    observed_at: weather.fetched_at,
+  };
+}
+
+export function parseAgentSources(sources: string[], ragPassages: RagPassage[] = []): Citation[] {
+  return sources
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      // Live agent formats citations as "<source_title> - <source_url>"
+      const sepIdx = entry.lastIndexOf(' - http');
+      if (sepIdx > 0) {
+        return {
+          source_title: entry.slice(0, sepIdx).trim(),
+          source_url: entry.slice(sepIdx + 3).trim(),
+        };
+      }
+
+      if (/^https?:\/\//i.test(entry)) {
+        const matched = ragPassages.find((p) => p.source_url === entry);
+        return {
+          source_title: matched?.source_title ?? entry,
+          source_url: entry,
+        };
+      }
+
+      const matched = ragPassages.find(
+        (p) => p.source_title.toLowerCase() === entry.toLowerCase() || p.chunk_id === entry,
+      );
+      if (matched) {
+        return {
+          source_title: matched.source_title,
+          source_url: matched.source_url,
+        };
+      }
+
+      return {
+        source_title: entry,
+        source_url: '',
+      };
+    });
+}
+
+async function callAgentAssess(
+  body: AgentAssessRequest,
   requestId?: string,
-): Promise<AgentDiagnosisResponse> {
+): Promise<z.infer<typeof agentOutputSchema>> {
   assertAgentConfigured();
 
-  const raw = await fetchJsonValidated(
-    `${servicesConfig.agent.baseUrl}/diagnose`,
-    rawAgentDiagnosisSchema,
+  return fetchJsonValidated(
+    `${servicesConfig.agent.baseUrl}/agent/assess`,
+    agentOutputSchema,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
       timeoutMs: servicesConfig.agent.timeoutMs,
       serviceName: servicesConfig.agent.name,
       requestId,
     },
   );
+}
+
+export async function generateDiagnosis(
+  payload: {
+    scan_id: string;
+    farm_id: string;
+    scan_context: AgentScanContext;
+    cv_result: CvServiceResponse;
+    rag_result?: { passages: RagPassage[] };
+    weather: WeatherSnapshot;
+    confidence_threshold: number;
+  },
+  requestId?: string,
+): Promise<AgentDiagnosisResponse> {
+  const crop = payload.cv_result.crop ?? payload.scan_context.crop_type;
+  const passages = payload.rag_result?.passages ?? [];
+
+  const raw = await callAgentAssess(
+    {
+      scan_id: payload.scan_id,
+      farm_id: payload.farm_id,
+      crop,
+      growth_stage: payload.scan_context.planting_stage,
+      cv_result: {
+        quality_passed: payload.cv_result.quality_passed,
+        quality_issue: payload.cv_result.quality_issue,
+        crop,
+        predictions: payload.cv_result.predictions.map((prediction) => ({
+          label: prediction.label,
+          category: prediction.category,
+          confidence: prediction.confidence,
+          bbox: prediction.bbox.map((coord) => Math.round(coord)),
+        })),
+      },
+      rag_result: { passages },
+      weather: toAgentWeather(payload.weather),
+      user_question: null,
+    },
+    requestId,
+  );
+
+  const needsEscalation =
+    raw.needs_expert_review === true || raw.status.trim().toLowerCase() === 'review';
 
   return {
-    diagnosis_summary: raw.diagnosis_summary,
-    needs_expert_escalation: raw.needs_expert_escalation,
-    treatment_steps: raw.treatment_steps,
-    dosage_and_timing: raw.dosage_and_timing ?? null,
-    preventive_measures: raw.preventive_measures ?? [],
-    uncertainty_notice: raw.uncertainty_notice ?? null,
-    citations: raw.citations,
+    diagnosis_summary: raw.explanation,
+    needs_expert_escalation: needsEscalation,
+    treatment_steps: raw.recommendations ?? [],
+    // Live agent v1.0.0 does not return separate dosage or preventive fields yet.
+    dosage_and_timing: null,
+    preventive_measures: [],
+    uncertainty_notice: raw.warning ?? null,
+    citations: parseAgentSources(raw.sources ?? [], passages),
   };
 }
 
 export async function sendFollowUpChat(
   payload: {
+    scan_id: string;
+    farm_id: string;
     scan_context: AgentScanContext;
     cv_result: {
       label: string;
       category: string;
       confidence: number;
       crop: string | null;
-      bounding_boxes: unknown[];
+      bounding_boxes: Array<{
+        label: string;
+        category: string;
+        confidence: number;
+        bbox: [number, number, number, number];
+      }>;
     };
+    rag_result?: { passages: RagPassage[] };
     weather: WeatherSnapshot;
     treatment_plan: unknown;
     citations: unknown[];
@@ -97,25 +225,61 @@ export async function sendFollowUpChat(
   },
   requestId?: string,
 ): Promise<AgentChatResponse> {
-  assertAgentConfigured();
+  const crop = payload.cv_result.crop ?? payload.scan_context.crop_type;
+  const passages = payload.rag_result?.passages ?? [];
 
-  const raw = await fetchJsonValidated(
-    `${servicesConfig.agent.baseUrl}/chat`,
-    rawAgentChatSchema,
+  const predictions =
+    payload.cv_result.bounding_boxes.length > 0
+      ? payload.cv_result.bounding_boxes.map((prediction) => ({
+          label: prediction.label,
+          category: prediction.category,
+          confidence: prediction.confidence,
+          bbox: prediction.bbox.map((coord) => Math.round(coord)),
+        }))
+      : [
+          {
+            label: payload.cv_result.label,
+            category: payload.cv_result.category,
+            confidence: payload.cv_result.confidence,
+            bbox: [0, 0, 0, 0],
+          },
+        ];
+
+  const raw = await callAgentAssess(
     {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      timeoutMs: servicesConfig.agent.timeoutMs,
-      serviceName: servicesConfig.agent.name,
-      requestId,
+      scan_id: payload.scan_id,
+      farm_id: payload.farm_id,
+      crop,
+      growth_stage: payload.scan_context.planting_stage,
+      cv_result: {
+        quality_passed: true,
+        quality_issue: null,
+        crop,
+        predictions,
+      },
+      rag_result: { passages },
+      weather: toAgentWeather(payload.weather),
+      user_question: payload.message,
     },
+    requestId,
   );
 
+  const recommendations = raw.recommendations ?? [];
+  const replyParts = [raw.explanation];
+  if (recommendations.length > 0) {
+    replyParts.push(
+      `Recommendations:\n${recommendations.map((step) => `- ${step}`).join('\n')}`,
+    );
+  }
+  if (raw.warning && raw.needs_expert_review === true) {
+    replyParts.push(raw.warning);
+  }
+
   return {
-    reply: raw.reply,
-    citations: raw.citations ?? [],
-    refused: raw.refused ?? false,
-    refusal_reason: raw.refusal_reason ?? null,
+    reply: replyParts.join('\n\n'),
+    citations: parseAgentSources(raw.sources ?? [], passages),
+    // Live agent v1.0.0 does not yet return explicit refusal fields on /agent/assess.
+    refused: false,
+    refusal_reason: null,
   };
 }
