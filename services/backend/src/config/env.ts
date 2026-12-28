@@ -45,10 +45,12 @@ const rawEnvSchema = z.object({
   END_POINT: z.string().default(''),
 
   CV_SERVICE_URL: z.string().default(''),
-  CV_SERVICE_TIMEOUT_MS: z.coerce.number().int().min(500).max(120000).default(15000),
+  CV_API_KEY: z.string().default(''),
+  CV_SERVICE_TIMEOUT_MS: z.coerce.number().int().min(500).max(120000).default(30000),
   AGENT_SERVICE_URL: z.string().default(''),
   AGENT_SERVICE_TIMEOUT_MS: z.coerce.number().int().min(500).max(120000).default(30000),
   RAG_SERVICE_URL: z.string().default(''),
+  RAG_API_KEY: z.string().default(''),
   RAG_SERVICE_TIMEOUT_MS: z.coerce.number().int().min(500).max(120000).default(15000),
   RAG_INGEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300000).default(60000),
 
@@ -58,7 +60,8 @@ const rawEnvSchema = z.object({
     .trim()
     .url()
     .default('https://api.open-meteo.com/v1/forecast'),
-  WEATHER_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(4000),
+  WEATHER_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(10000),
+  HEALTH_PROBE_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(5000),
 
   MAX_IMAGE_SIZE_MB: z.coerce.number().int().min(1).max(25).default(10),
   MAX_KB_DOC_SIZE_MB: z.coerce.number().int().min(1).max(100).default(25),
@@ -110,16 +113,19 @@ export interface AppEnv {
   R2_ENDPOINT: string;
 
   CV_SERVICE_URL: string;
+  CV_API_KEY: string;
   CV_SERVICE_TIMEOUT_MS: number;
   AGENT_SERVICE_URL: string;
   AGENT_SERVICE_TIMEOUT_MS: number;
   RAG_SERVICE_URL: string;
+  RAG_API_KEY: string;
   RAG_SERVICE_TIMEOUT_MS: number;
   RAG_INGEST_TIMEOUT_MS: number;
 
   WEATHER_PROVIDER: string;
   WEATHER_API_BASE_URL: string;
   WEATHER_TIMEOUT_MS: number;
+  HEALTH_PROBE_TIMEOUT_MS: number;
 
   MAX_IMAGE_SIZE_MB: number;
   MAX_KB_DOC_SIZE_MB: number;
@@ -340,10 +346,6 @@ export function parseEnv(source: NodeJS.ProcessEnv): AppEnv {
     .map((o) => o.trim())
     .filter(Boolean);
 
-  if (isProduction && corsOrigins.length === 0) {
-    errors.push('CORS_ORIGINS must specify at least one allowed origin in production');
-  }
-
   if (raw.ALERT_TEMP_MIN_C >= raw.ALERT_TEMP_MAX_C) {
     errors.push('ALERT_TEMP_MIN_C must be less than ALERT_TEMP_MAX_C');
   }
@@ -383,16 +385,19 @@ export function parseEnv(source: NodeJS.ProcessEnv): AppEnv {
     R2_ENDPOINT,
 
     CV_SERVICE_URL,
+    CV_API_KEY: raw.CV_API_KEY.trim(),
     CV_SERVICE_TIMEOUT_MS: raw.CV_SERVICE_TIMEOUT_MS,
     AGENT_SERVICE_URL,
     AGENT_SERVICE_TIMEOUT_MS: raw.AGENT_SERVICE_TIMEOUT_MS,
     RAG_SERVICE_URL,
+    RAG_API_KEY: raw.RAG_API_KEY.trim(),
     RAG_SERVICE_TIMEOUT_MS: raw.RAG_SERVICE_TIMEOUT_MS,
     RAG_INGEST_TIMEOUT_MS: raw.RAG_INGEST_TIMEOUT_MS,
 
     WEATHER_PROVIDER: raw.WEATHER_PROVIDER,
     WEATHER_API_BASE_URL: raw.WEATHER_API_BASE_URL.replace(/\/+$/, ''),
     WEATHER_TIMEOUT_MS: raw.WEATHER_TIMEOUT_MS,
+    HEALTH_PROBE_TIMEOUT_MS: raw.HEALTH_PROBE_TIMEOUT_MS,
 
     MAX_IMAGE_SIZE_MB: raw.MAX_IMAGE_SIZE_MB,
     MAX_KB_DOC_SIZE_MB: raw.MAX_KB_DOC_SIZE_MB,

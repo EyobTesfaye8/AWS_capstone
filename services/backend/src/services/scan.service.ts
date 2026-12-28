@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { env } from '../config/env';
 import * as scanRepository from '../repositories/scan.repository';
 import {
@@ -21,6 +22,7 @@ import type { ListScansQuery } from '../validators/scan.validator';
 import * as agentClient from './agent-client.service';
 import * as cvClient from './cv-client.service';
 import * as farmService from './farm.service';
+import * as ragClient from './rag-client.service';
 import * as storageService from './storage.service';
 import * as weatherService from './weather.service';
 
@@ -166,13 +168,30 @@ export async function createScan(input: CreateScanServiceInput): Promise<ScanDto
     );
   }
 
-  const [weatherOutcome, uploadOutcome] = await Promise.allSettled([
-    weatherService.fetchWeatherSnapshot(farm.latitude, farm.longitude),
-    storageService.uploadScanImage({
-      farmId: farm.id,
-      buffer: input.file.buffer,
-      mimeType: input.file.mimetype as 'image/jpeg' | 'image/png',
-    }),
+  const topForRag = selectTopPrediction(cvResult.predictions);
+  const scanId = crypto.randomUUID();
+
+  const [weatherOutcome, uploadOutcome, ragPassages] = await Promise.all([
+    Promise.allSettled([weatherService.fetchWeatherSnapshot(farm.latitude, farm.longitude)]).then(
+      ([res]) => res,
+    ),
+    Promise.allSettled([
+      storageService.uploadScanImage({
+        farmId: farm.id,
+        buffer: input.file.buffer,
+        mimeType: input.file.mimetype as 'image/jpeg' | 'image/png',
+      }),
+    ]).then(([res]) => res),
+    ragClient.tryRetrievePassagesForAgent(
+      {
+        q: `${cvResult.crop ?? farm.crop_type} ${topForRag.label}`.trim(),
+        crop: cvResult.crop ?? farm.crop_type,
+        condition: topForRag.label,
+        growth_stage: farm.planting_stage ?? undefined,
+        top_k: 5,
+      },
+      input.requestId,
+    ),
   ]);
 
   if (uploadOutcome.status === 'rejected') {
@@ -193,6 +212,8 @@ export async function createScan(input: CreateScanServiceInput): Promise<ScanDto
   try {
     const agentResponse = await agentClient.generateDiagnosis(
       {
+        scan_id: scanId,
+        farm_id: farm.id,
         scan_context: {
           farm_region: farm.region,
           crop_type: farm.crop_type,
@@ -200,6 +221,7 @@ export async function createScan(input: CreateScanServiceInput): Promise<ScanDto
           farmer_notes: normalizedNotes,
         },
         cv_result: cvResult,
+        rag_result: { passages: ragPassages },
         weather,
         confidence_threshold: env.CONFIDENCE_THRESHOLD,
       },
@@ -209,6 +231,7 @@ export async function createScan(input: CreateScanServiceInput): Promise<ScanDto
     const gated = applySafetyGate(cvResult, agentResponse, env.CONFIDENCE_THRESHOLD);
 
     record = await scanRepository.createScan({
+      id: scanId,
       farmId: farm.id,
       imageKey,
       imageUrl: null,

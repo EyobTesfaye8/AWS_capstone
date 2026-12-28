@@ -40,6 +40,9 @@ vi.mock('../../src/services/agent-client.service', () => ({
   generateDiagnosis: vi.fn(),
   sendFollowUpChat: vi.fn(),
 }));
+vi.mock('../../src/services/rag-client.service', () => ({
+  tryRetrievePassagesForAgent: vi.fn(async () => []),
+}));
 
 import * as pool from '../../src/db/pool';
 import * as scanRepository from '../../src/repositories/scan.repository';

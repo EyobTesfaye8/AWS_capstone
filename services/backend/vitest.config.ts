@@ -18,8 +18,10 @@ export default defineConfig({
       R2_SECRET_ACCESS_KEY: 'testing',
       R2_BUCKET: 'testing',
       CV_SERVICE_URL: 'testing',
+      CV_API_KEY: '',
       AGENT_SERVICE_URL: 'testing',
       RAG_SERVICE_URL: 'testing',
+      RAG_API_KEY: '',
     },
   },
 });
