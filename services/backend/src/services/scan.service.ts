@@ -151,6 +151,7 @@ export async function createScan(input: CreateScanServiceInput): Promise<ScanDto
     buffer: input.file.buffer,
     filename: input.file.originalname || 'crop-image',
     mimeType: input.file.mimetype,
+    cropHint: farm.crop_type,
     requestId: input.requestId,
   });
 

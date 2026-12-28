@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { z } from 'zod';
 
 export type NodeEnv = 'development' | 'test' | 'production';
+export type StorageProvider = 'aws' | 'r2' | 'testing';
 
 const booleanFromEnv = z
   .union([z.boolean(), z.string()])
@@ -32,6 +33,16 @@ const rawEnvSchema = z.object({
   S3_ENDPOINT: z.string().default(''),
   S3_FORCE_PATH_STYLE: booleanFromEnv.default(false),
   S3_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(604800).default(900),
+
+  // Cloudflare R2 (canonical R2_* names, plus unprefixed aliases for local .env compatibility)
+  R2_REGION: z.string().default('auto'),
+  R2_ACCESS_KEY_ID: z.string().default(''),
+  R2_SECRET_ACCESS_KEY: z.string().default(''),
+  R2_BUCKET: z.string().default(''),
+  R2_ENDPOINT: z.string().default(''),
+  ACCESS_KEY_ID: z.string().default(''),
+  SECRET_ACCESS_KEY: z.string().default(''),
+  END_POINT: z.string().default(''),
 
   CV_SERVICE_URL: z.string().default(''),
   CV_SERVICE_TIMEOUT_MS: z.coerce.number().int().min(500).max(120000).default(15000),
@@ -83,6 +94,7 @@ export interface AppEnv {
   JWT_EXPIRES_IN: string;
   BCRYPT_SALT_ROUNDS: number;
 
+  STORAGE_PROVIDER: StorageProvider;
   AWS_REGION: string;
   AWS_ACCESS_KEY_ID: string;
   AWS_SECRET_ACCESS_KEY: string;
@@ -90,6 +102,12 @@ export interface AppEnv {
   S3_ENDPOINT: string;
   S3_FORCE_PATH_STYLE: boolean;
   S3_SIGNED_URL_TTL_SECONDS: number;
+
+  R2_REGION: string;
+  R2_ACCESS_KEY_ID: string;
+  R2_SECRET_ACCESS_KEY: string;
+  R2_BUCKET: string;
+  R2_ENDPOINT: string;
 
   CV_SERVICE_URL: string;
   CV_SERVICE_TIMEOUT_MS: number;
@@ -198,33 +216,103 @@ export function parseEnv(source: NodeJS.ProcessEnv): AppEnv {
     errors,
     { minProdLength: 32 },
   );
-  const AWS_REGION = resolveRequiredSecretOrService(
-    raw.AWS_REGION,
-    'AWS_REGION',
-    isProduction,
-    errors,
-  );
-  const AWS_ACCESS_KEY_ID = isProduction
-    ? raw.AWS_ACCESS_KEY_ID.trim() // IAM instance role allowed on EC2 in production
-    : resolveRequiredSecretOrService(raw.AWS_ACCESS_KEY_ID, 'AWS_ACCESS_KEY_ID', false, errors);
-  const AWS_SECRET_ACCESS_KEY = isProduction
-    ? raw.AWS_SECRET_ACCESS_KEY.trim() // IAM instance role allowed on EC2 in production
-    : resolveRequiredSecretOrService(
-        raw.AWS_SECRET_ACCESS_KEY,
-        'AWS_SECRET_ACCESS_KEY',
-        false,
-        errors,
-      );
-  const S3_BUCKET = resolveRequiredSecretOrService(
-    raw.S3_BUCKET,
-    'S3_BUCKET',
-    isProduction,
-    errors,
-  );
-  const S3_ENDPOINT = raw.S3_ENDPOINT.trim();
-  if (S3_ENDPOINT !== '' && S3_ENDPOINT !== TESTING_PLACEHOLDER && !isConfiguredUrl(S3_ENDPOINT)) {
+  const awsRegionRaw = raw.AWS_REGION.trim();
+  const awsAccessKeyRaw = raw.AWS_ACCESS_KEY_ID.trim();
+  const awsSecretKeyRaw = raw.AWS_SECRET_ACCESS_KEY.trim();
+  const s3BucketRaw = raw.S3_BUCKET.trim();
+  const s3EndpointRaw = raw.S3_ENDPOINT.trim();
+
+  if (s3EndpointRaw !== '' && s3EndpointRaw !== TESTING_PLACEHOLDER && !isConfiguredUrl(s3EndpointRaw)) {
     errors.push('S3_ENDPOINT must be a valid http(s) URL when provided');
   }
+
+  const r2RegionRaw = raw.R2_REGION.trim() || 'auto';
+  const r2AccessKeyRaw = (raw.R2_ACCESS_KEY_ID || raw.ACCESS_KEY_ID).trim();
+  const r2SecretKeyRaw = (raw.R2_SECRET_ACCESS_KEY || raw.SECRET_ACCESS_KEY).trim();
+  const r2BucketRaw = raw.R2_BUCKET.trim();
+  const r2EndpointRaw = (raw.R2_ENDPOINT || raw.END_POINT).trim();
+
+  if (r2EndpointRaw !== '' && r2EndpointRaw !== TESTING_PLACEHOLDER && !isConfiguredUrl(r2EndpointRaw)) {
+    errors.push('R2_ENDPOINT (or END_POINT) must be a valid http(s) URL when provided');
+  }
+
+  const awsHasBothKeys = !isTestingValue(awsAccessKeyRaw) && !isTestingValue(awsSecretKeyRaw);
+  const awsHasOneKey =
+    !awsHasBothKeys && (!isTestingValue(awsAccessKeyRaw) || !isTestingValue(awsSecretKeyRaw));
+  if (awsHasOneKey) {
+    errors.push('Both AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY must be set together');
+  }
+
+  // Priority: AWS S3 -> Cloudflare R2 -> "testing" (dev/test only)
+  const awsConfigured =
+    !isTestingValue(awsRegionRaw) &&
+    !isTestingValue(s3BucketRaw) &&
+    (isProduction ? !awsHasOneKey : awsHasBothKeys);
+
+  const r2Configured =
+    isConfiguredUrl(r2EndpointRaw) &&
+    !isTestingValue(r2AccessKeyRaw) &&
+    !isTestingValue(r2SecretKeyRaw) &&
+    !isTestingValue(r2BucketRaw);
+
+  let STORAGE_PROVIDER: StorageProvider;
+  if (awsConfigured) {
+    STORAGE_PROVIDER = 'aws';
+  } else if (r2Configured) {
+    STORAGE_PROVIDER = 'r2';
+  } else if (isProduction) {
+    errors.push(
+      'Object storage is required in production: configure AWS S3 (AWS_REGION, S3_BUCKET) or Cloudflare R2 (R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET)',
+    );
+    STORAGE_PROVIDER = 'testing';
+  } else {
+    STORAGE_PROVIDER = 'testing';
+  }
+
+  const AWS_REGION = !isTestingValue(awsRegionRaw)
+    ? awsRegionRaw
+    : isProduction
+      ? ''
+      : TESTING_PLACEHOLDER;
+  const AWS_ACCESS_KEY_ID = !isTestingValue(awsAccessKeyRaw)
+    ? awsAccessKeyRaw
+    : isProduction
+      ? ''
+      : TESTING_PLACEHOLDER;
+  const AWS_SECRET_ACCESS_KEY = !isTestingValue(awsSecretKeyRaw)
+    ? awsSecretKeyRaw
+    : isProduction
+      ? ''
+      : TESTING_PLACEHOLDER;
+  const S3_BUCKET = !isTestingValue(s3BucketRaw)
+    ? s3BucketRaw
+    : isProduction
+      ? ''
+      : TESTING_PLACEHOLDER;
+  const S3_ENDPOINT =
+    s3EndpointRaw !== '' && s3EndpointRaw !== TESTING_PLACEHOLDER ? s3EndpointRaw : '';
+
+  const R2_REGION = r2RegionRaw;
+  const R2_ACCESS_KEY_ID = !isTestingValue(r2AccessKeyRaw)
+    ? r2AccessKeyRaw
+    : isProduction
+      ? ''
+      : TESTING_PLACEHOLDER;
+  const R2_SECRET_ACCESS_KEY = !isTestingValue(r2SecretKeyRaw)
+    ? r2SecretKeyRaw
+    : isProduction
+      ? ''
+      : TESTING_PLACEHOLDER;
+  const R2_BUCKET = !isTestingValue(r2BucketRaw)
+    ? r2BucketRaw
+    : isProduction
+      ? ''
+      : TESTING_PLACEHOLDER;
+  const R2_ENDPOINT = !isTestingValue(r2EndpointRaw)
+    ? r2EndpointRaw
+    : isProduction
+      ? ''
+      : TESTING_PLACEHOLDER;
 
   const CV_SERVICE_URL = resolveRequiredSecretOrService(
     raw.CV_SERVICE_URL,
@@ -279,13 +367,20 @@ export function parseEnv(source: NodeJS.ProcessEnv): AppEnv {
     JWT_EXPIRES_IN: raw.JWT_EXPIRES_IN,
     BCRYPT_SALT_ROUNDS: raw.BCRYPT_SALT_ROUNDS,
 
+    STORAGE_PROVIDER,
     AWS_REGION,
     AWS_ACCESS_KEY_ID,
     AWS_SECRET_ACCESS_KEY,
     S3_BUCKET,
-    S3_ENDPOINT: S3_ENDPOINT === TESTING_PLACEHOLDER ? '' : S3_ENDPOINT,
+    S3_ENDPOINT,
     S3_FORCE_PATH_STYLE: raw.S3_FORCE_PATH_STYLE,
     S3_SIGNED_URL_TTL_SECONDS: raw.S3_SIGNED_URL_TTL_SECONDS,
+
+    R2_REGION,
+    R2_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY,
+    R2_BUCKET,
+    R2_ENDPOINT,
 
     CV_SERVICE_URL,
     CV_SERVICE_TIMEOUT_MS: raw.CV_SERVICE_TIMEOUT_MS,

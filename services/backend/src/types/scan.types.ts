@@ -18,10 +18,22 @@ export interface CvPrediction {
   bbox: [number, number, number, number];
 }
 
+export interface CvQualityMetrics {
+  width: number;
+  height: number;
+  blur_laplacian: number;
+  mean_brightness: number;
+  file_size_bytes: number;
+}
+
 export interface CvServiceResponse {
   quality_passed: boolean;
   quality_issue: string | null;
   crop: string | null;
+  severity_pct?: number;
+  needs_expert_escalation?: boolean;
+  model_mode?: string;
+  metrics?: CvQualityMetrics | null;
   predictions: CvPrediction[];
 }
 

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { resolveDatabaseSsl } from '../../src/config/database';
 import { parseEnv } from '../../src/config/env';
+import { buildS3ClientConfig, resolveStorageConfig } from '../../src/config/s3';
 import {
   BadGatewayError,
   GatewayTimeoutError,
@@ -16,12 +18,122 @@ describe('env parsing', () => {
     const parsed = parseEnv({ NODE_ENV: 'development' });
     expect(parsed.DATABASE_URL).toBe('testing');
     expect(parsed.JWT_SECRET).toBe('testing');
+    expect(parsed.STORAGE_PROVIDER).toBe('testing');
     expect(parsed.AWS_REGION).toBe('testing');
     expect(parsed.S3_BUCKET).toBe('testing');
+    expect(parsed.R2_BUCKET).toBe('testing');
     expect(parsed.CV_SERVICE_URL).toBe('testing');
     expect(parsed.AGENT_SERVICE_URL).toBe('testing');
     expect(parsed.RAG_SERVICE_URL).toBe('testing');
     expect(parsed.CONFIDENCE_THRESHOLD).toBe(0.7);
+  });
+
+  it('prefers AWS over Cloudflare R2 when both are provided', () => {
+    const parsed = parseEnv({
+      NODE_ENV: 'development',
+      AWS_REGION: 'us-east-1',
+      AWS_ACCESS_KEY_ID: 'aws-key',
+      AWS_SECRET_ACCESS_KEY: 'aws-secret',
+      S3_BUCKET: 'aws-bucket',
+      R2_ENDPOINT: 'https://abc123.r2.cloudflarestorage.com',
+      R2_ACCESS_KEY_ID: 'r2-key',
+      R2_SECRET_ACCESS_KEY: 'r2-secret',
+      R2_BUCKET: 'r2-bucket',
+    });
+    expect(parsed.STORAGE_PROVIDER).toBe('aws');
+    expect(resolveStorageConfig(parsed)).toMatchObject({
+      provider: 'aws',
+      region: 'us-east-1',
+      bucket: 'aws-bucket',
+      isConfigured: true,
+    });
+    const clientCfg = buildS3ClientConfig(parsed);
+    expect(clientCfg.region).toBe('us-east-1');
+    expect(clientCfg.endpoint).toBeUndefined();
+    expect(clientCfg.credentials).toEqual({
+      accessKeyId: 'aws-key',
+      secretAccessKey: 'aws-secret',
+    });
+  });
+
+  it('falls back to Cloudflare R2 when AWS is not provided (supporting unprefixed aliases)', () => {
+    const parsed = parseEnv({
+      NODE_ENV: 'development',
+      END_POINT: 'https://abc123.r2.cloudflarestorage.com',
+      ACCESS_KEY_ID: 'r2-key',
+      SECRET_ACCESS_KEY: 'r2-secret',
+      R2_BUCKET: 'agri-r2-bucket',
+    });
+    expect(parsed.STORAGE_PROVIDER).toBe('r2');
+    expect(resolveStorageConfig(parsed)).toMatchObject({
+      provider: 'r2',
+      region: 'auto',
+      bucket: 'agri-r2-bucket',
+      endpoint: 'https://abc123.r2.cloudflarestorage.com',
+      isConfigured: true,
+    });
+    const clientCfg = buildS3ClientConfig(parsed);
+    expect(clientCfg.region).toBe('auto');
+    expect(clientCfg.endpoint).toBe('https://abc123.r2.cloudflarestorage.com');
+    expect(clientCfg.forcePathStyle).toBe(true);
+    expect(clientCfg.requestChecksumCalculation).toBe('WHEN_REQUIRED');
+    expect(clientCfg.responseChecksumValidation).toBe('WHEN_REQUIRED');
+  });
+
+  it('falls back to "testing" when R2 bucket is missing and AWS is empty', () => {
+    const parsed = parseEnv({
+      NODE_ENV: 'development',
+      END_POINT: 'https://abc123.r2.cloudflarestorage.com',
+      ACCESS_KEY_ID: 'r2-key',
+      SECRET_ACCESS_KEY: 'r2-secret',
+    });
+    expect(parsed.STORAGE_PROVIDER).toBe('testing');
+    expect(resolveStorageConfig(parsed).isConfigured).toBe(false);
+  });
+
+  it('accepts valid production configuration with Cloudflare R2 alone', () => {
+    const parsed = parseEnv({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgres://user:pass@rds:5432/agri',
+      JWT_SECRET: 'a-very-long-production-secret-string-at-least-32-chars',
+      R2_ENDPOINT: 'https://abc123.r2.cloudflarestorage.com',
+      R2_ACCESS_KEY_ID: 'r2-key',
+      R2_SECRET_ACCESS_KEY: 'r2-secret',
+      R2_BUCKET: 'agri-r2-prod',
+      CV_SERVICE_URL: 'http://cv:8001',
+      AGENT_SERVICE_URL: 'http://agent:8003',
+      RAG_SERVICE_URL: 'http://rag:8002',
+      CORS_ORIGINS: 'https://app.example.com',
+    });
+    expect(parsed.STORAGE_PROVIDER).toBe('r2');
+  });
+
+  it('rejects production when neither AWS nor Cloudflare R2 is configured', () => {
+    expect(() =>
+      parseEnv({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgres://user:pass@rds:5432/agri',
+        JWT_SECRET: 'a-very-long-production-secret-string-at-least-32-chars',
+        CV_SERVICE_URL: 'http://cv:8001',
+        AGENT_SERVICE_URL: 'http://agent:8003',
+        RAG_SERVICE_URL: 'http://rag:8002',
+        CORS_ORIGINS: 'https://app.example.com',
+      }),
+    ).toThrow(/Object storage is required in production/);
+  });
+
+  it('resolves strict TLS for managed cloud PostgreSQL hosts and sslmode=require', () => {
+    expect(resolveDatabaseSsl('postgresql://u:p@host.oregon-postgres.render.com/db')).toEqual({
+      rejectUnauthorized: true,
+    });
+    expect(resolveDatabaseSsl('postgresql://u:p@db.internal:5432/app?sslmode=require')).toEqual({
+      rejectUnauthorized: true,
+    });
+    expect(resolveDatabaseSsl('postgresql://u:p@localhost:5432/app')).toBeUndefined();
+    expect(
+      resolveDatabaseSsl('postgresql://u:p@host.oregon-postgres.render.com/db?sslmode=disable'),
+    ).toBeUndefined();
+    expect(resolveDatabaseSsl('testing')).toBeUndefined();
   });
 
   it('rejects empty or "testing" values in production', () => {

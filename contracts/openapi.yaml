@@ -1,0 +1,1494 @@
+openapi: 3.0.3
+info:
+  title: AI-Powered Agricultural Intelligence Platform — Core Backend API
+  version: 1.0.0
+  description: |
+    REST API contract for `services/backend` (Member 4 — Core Backend & Data Layer).
+    Used by the Flutter client (Member 5) and QA/integration tooling.
+
+    Conventions:
+    - All request and response JSON keys use `snake_case`.
+    - All timestamps are ISO-8601 UTC strings; all resource IDs are UUID v4.
+    - Protected endpoints require `Authorization: Bearer <access_token>` (HS256 JWT, `24h` TTL).
+    - Every response echoes an `X-Request-Id` header for tracing.
+    - Object storage URLs (`image_url`) are short-lived presigned GET URLs (`900s` default TTL) or `null` when storage is unconfigured in dev.
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+tags:
+  - name: Health
+    description: Liveness and dependency readiness probes (unversioned root paths)
+  - name: Auth
+    description: Registration, login, current user, and stateless logout
+  - name: Users
+    description: Admin-only user account management
+  - name: Farms
+    description: Farmer-owned farm profile CRUD
+  - name: Scans
+    description: Crop scan orchestration (CV -> Weather + Storage -> Agent -> DB) and field history
+  - name: Chat
+    description: Scoped follow-up Q&A chat tied to a single scan
+  - name: Triage
+    description: Escalated low-confidence scan queue and agronomist resolution workflow
+  - name: Analytics
+    description: Anonymized regional outbreak analytics, proactive risk alerts, and admin system metrics
+  - name: Knowledge
+    description: RBAC-protected proxy to `rag-service` for protocol search and reference document ingestion
+
+security:
+  - BearerAuth: []
+
+paths:
+  /health/live:
+    get:
+      tags: [Health]
+      summary: Liveness probe
+      security: []
+      responses:
+        '200':
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, uptime_seconds, timestamp]
+                properties:
+                  status: { type: string, example: ok }
+                  uptime_seconds: { type: integer, example: 128 }
+                  timestamp: { type: string, format: date-time }
+
+  /health/ready:
+    get:
+      tags: [Health]
+      summary: Readiness probe
+      description: Pings PostgreSQL (critical) and AI services (non-blocking). Returns `503` if PostgreSQL is down or unconfigured.
+      security: []
+      responses:
+        '200':
+          description: Ready (PostgreSQL is up)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReadinessResponse' }
+        '503':
+          description: Not ready (PostgreSQL is down or unconfigured)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReadinessResponse' }
+
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new farmer account
+      description: Always assigns `role = "farmer"`. Unknown body keys (including `role`) are rejected with `400`. Rate-limited.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Account created and JWT issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+        '429': { $ref: '#/components/responses/RateLimitedError' }
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in with email and password
+      description: Returns uniform `401 INVALID_CREDENTIALS` for both unknown email and wrong password. Rate-limited.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Authenticated and JWT issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '429': { $ref: '#/components/responses/RateLimitedError' }
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: Get current authenticated user profile
+      description: Fetches fresh profile from PostgreSQL. Allowed for all authenticated roles.
+      responses:
+        '200':
+          description: Current user profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/UserPublic' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Stateless logout acknowledgement
+      description: Discarding the JWT happens on the client; endpoint returns `200 OK` acknowledgement.
+      responses:
+        '200':
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [message]
+                    properties:
+                      message:
+                        type: string
+                        example: Logged out successfully. Discard the access token on the client.
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+
+  /api/v1/users:
+    get:
+      tags: [Users]
+      summary: List user accounts (Admin only)
+      parameters:
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/Limit20Param' }
+        - name: role
+          in: query
+          schema: { $ref: '#/components/schemas/UserRole' }
+        - name: search
+          in: query
+          description: Case-insensitive partial match on `name` or `email`
+          schema: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        '200':
+          description: Paginated list of users (never includes `password_hash`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/UserPublic' }
+                  pagination: { $ref: '#/components/schemas/PaginationMeta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+    post:
+      tags: [Users]
+      summary: Provision a user account (Admin only)
+      description: Used to create `agronomist`, `admin`, or `farmer` accounts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUserRequest' }
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/UserPublic' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+
+  /api/v1/users/{userId}:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Users]
+      summary: Get user by ID (Admin only)
+      responses:
+        '200':
+          description: User record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/UserPublic' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+    patch:
+      tags: [Users]
+      summary: Update user name or role (Admin only)
+      description: Prevents demoting the last remaining admin account (`409 LAST_ADMIN_PROTECTED`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateUserRequest' }
+      responses:
+        '200':
+          description: User updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/UserPublic' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+    delete:
+      tags: [Users]
+      summary: Hard delete user account (Admin only)
+      description: Blocks self-deletion (`409 SELF_DELETE_FORBIDDEN`). Cascades farms/scans/chats; sets `expert_reviews.agronomist_id = NULL`.
+      responses:
+        '204': { description: Deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+
+  /api/v1/farms:
+    post:
+      tags: [Farms]
+      summary: Create a farm profile (Farmer only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateFarmRequest' }
+      responses:
+        '201':
+          description: Farm created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Farm' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+    get:
+      tags: [Farms]
+      summary: List caller's own farms (Farmer only)
+      parameters:
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/Limit20Param' }
+        - name: region
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: crop_type
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 60 }
+      responses:
+        '200':
+          description: Paginated list of owned farms
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Farm' }
+                  pagination: { $ref: '#/components/schemas/PaginationMeta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+
+  /api/v1/farms/{farmId}:
+    parameters:
+      - name: farmId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Farms]
+      summary: Get an owned farm by ID (Farmer only)
+      responses:
+        '200':
+          description: Farm profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Farm' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+    patch:
+      tags: [Farms]
+      summary: Update an owned farm profile (Farmer only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateFarmRequest' }
+      responses:
+        '200':
+          description: Farm updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Farm' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+    delete:
+      tags: [Farms]
+      summary: Hard delete an owned farm (Farmer only)
+      description: Cascades all associated scans, expert reviews, and chat messages.
+      responses:
+        '204': { description: Deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+
+  /api/v1/farms/{farmId}/scans:
+    parameters:
+      - name: farmId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Scans]
+      summary: Upload crop image and run diagnosis pipeline (Farmer only)
+      description: |
+        Multipart upload (`image`, JPEG/PNG, max 10 MB, verified by magic bytes) with optional `farmer_notes`.
+        1. Sends image (+ `crop_hint: farm.crop_type`) to `cv-service` `POST /predict`.
+        2. If `quality_passed === false`, returns `422 IMAGE_QUALITY_REJECTED` immediately (no Weather, S3/R2, Agent, or DB write).
+        3. Runs Weather fetch (fail-open) and private object upload (AWS S3 or Cloudflare R2) in parallel.
+        4. Calls `agent-service` `POST /diagnose` and enforces backend safety floor (`confidence >= 0.70` and citations required for non-healthy dosage).
+        5. Persists scan and returns `201 Created` with presigned `image_url`. Rate-limited.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image:
+                  type: string
+                  format: binary
+                  description: JPEG or PNG crop leaf image (<= 10 MB)
+                farmer_notes:
+                  type: string
+                  maxLength: 1000
+                  description: Optional observations from the farmer
+      responses:
+        '201':
+          description: Scan completed (or flagged `status = "escalated"`) and persisted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/ScanDto' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '413': { $ref: '#/components/responses/PayloadTooLargeError' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaError' }
+        '422':
+          description: Image failed CV quality validation — show `error.message` as retake instructions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: object
+                    required: [code, message]
+                    properties:
+                      code: { type: string, example: IMAGE_QUALITY_REJECTED }
+                      message: { type: string, example: Image is too blurry. Hold steady and retake in natural light. }
+                      details:
+                        type: object
+                        properties:
+                          quality_passed: { type: boolean, example: false }
+                          quality_issue: { type: string, nullable: true }
+                      request_id: { type: string }
+        '429': { $ref: '#/components/responses/RateLimitedError' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/GatewayTimeoutError' }
+    get:
+      tags: [Scans]
+      summary: List chronological scan history for one owned farm (Farmer only)
+      parameters:
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/Limit20Param' }
+        - { $ref: '#/components/parameters/ScanStatusFilterParam' }
+        - { $ref: '#/components/parameters/EscalationFilterParam' }
+        - { $ref: '#/components/parameters/FromDateParam' }
+        - { $ref: '#/components/parameters/ToDateParam' }
+      responses:
+        '200':
+          description: Paginated farm scan history (newest first)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ScanDto' }
+                  pagination: { $ref: '#/components/schemas/PaginationMeta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+
+  /api/v1/scans:
+    get:
+      tags: [Scans]
+      summary: List chronological scan history across all caller's farms (Farmer only)
+      parameters:
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/Limit20Param' }
+        - name: farm_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: crop_type
+          in: query
+          schema: { type: string, maxLength: 60 }
+        - { $ref: '#/components/parameters/ScanStatusFilterParam' }
+        - { $ref: '#/components/parameters/EscalationFilterParam' }
+        - { $ref: '#/components/parameters/FromDateParam' }
+        - { $ref: '#/components/parameters/ToDateParam' }
+      responses:
+        '200':
+          description: Paginated scan history (newest first)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ScanDto' }
+                  pagination: { $ref: '#/components/schemas/PaginationMeta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+
+  /api/v1/scans/{scanId}:
+    get:
+      tags: [Scans]
+      summary: Get single scan detail (Farmer owner only)
+      description: Includes embedded `expert_review` once an agronomist resolves an escalated scan.
+      parameters:
+        - name: scanId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Scan detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/ScanDto' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+
+  /api/v1/scans/{scanId}/chat:
+    parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Chat]
+      summary: List follow-up Q&A messages for an owned scan (Farmer only)
+      parameters:
+        - { $ref: '#/components/parameters/PageParam' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Chronological chat messages (oldest first)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ChatMessage' }
+                  pagination: { $ref: '#/components/schemas/PaginationMeta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+    post:
+      tags: [Chat]
+      summary: Send a follow-up question scoped to an owned scan (Farmer only)
+      description: Calls `agent-service` `POST /chat` with scan context, weather snapshot, and recent chat history, then atomically persists both user and assistant messages. Rate-limited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              additionalProperties: false
+              properties:
+                message: { type: string, minLength: 1, maxLength: 2000, example: Is it safe to spray before rain tonight? }
+      responses:
+        '201':
+          description: Message pair persisted and returned
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SendChatResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '429': { $ref: '#/components/responses/RateLimitedError' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/GatewayTimeoutError' }
+
+  /api/v1/triage:
+    get:
+      tags: [Triage]
+      summary: List escalated scans queue (Agronomist & Admin read-only)
+      description: Oldest-first anonymized queue (`needs_expert_escalation = true`). Never exposes farmer name, email, or coordinates.
+      parameters:
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/Limit20Param' }
+        - name: status
+          in: query
+          schema: { type: string, enum: [escalated, resolved, all], default: escalated }
+        - name: region
+          in: query
+          schema: { type: string }
+        - name: crop_type
+          in: query
+          schema: { type: string }
+        - { $ref: '#/components/parameters/FromDateParam' }
+        - { $ref: '#/components/parameters/ToDateParam' }
+      responses:
+        '200':
+          description: Paginated triage queue
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/TriageCaseDto' }
+                  pagination: { $ref: '#/components/schemas/PaginationMeta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+
+  /api/v1/triage/{scanId}:
+    get:
+      tags: [Triage]
+      summary: Get single escalated case detail (Agronomist & Admin read-only)
+      parameters:
+        - name: scanId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Anonymized escalated case
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/TriageCaseDto' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+
+  /api/v1/triage/{scanId}/reviews:
+    post:
+      tags: [Triage]
+      summary: Submit expert review and resolve escalated case (Agronomist only)
+      description: Atomically inserts `expert_reviews` and transitions scan `status` to `"resolved"`. Non-escalated scan returns `400 SCAN_NOT_ESCALATED`; duplicate resolution returns `409 CASE_ALREADY_RESOLVED`.
+      parameters:
+        - name: scanId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubmitReviewRequest' }
+      responses:
+        '201':
+          description: Review submitted and case marked resolved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/TriageCaseDto' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+
+  /api/v1/analytics/disease-frequency:
+    get:
+      tags: [Analytics]
+      summary: Disease frequency breakdown (Agronomist & Admin)
+      description: Uses `COALESCE(verified_diagnosis, cv_label)`. Default range is last 30 days (max 366 days).
+      parameters:
+        - name: region
+          in: query
+          schema: { type: string }
+        - name: crop_type
+          in: query
+          schema: { type: string }
+        - { $ref: '#/components/parameters/FromDateParam' }
+        - { $ref: '#/components/parameters/ToDateParam' }
+      responses:
+        '200':
+          description: Disease frequency summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/DiseaseFrequencyResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+
+  /api/v1/analytics/trends:
+    get:
+      tags: [Analytics]
+      summary: Outbreak trends over time (Agronomist & Admin)
+      parameters:
+        - name: interval
+          in: query
+          schema: { type: string, enum: [day, week, month], default: day }
+        - name: region
+          in: query
+          schema: { type: string }
+        - name: crop_type
+          in: query
+          schema: { type: string }
+        - name: label
+          in: query
+          schema: { type: string }
+        - { $ref: '#/components/parameters/FromDateParam' }
+        - { $ref: '#/components/parameters/ToDateParam' }
+      responses:
+        '200':
+          description: Time-series trend points
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/OutbreakTrendsResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+
+  /api/v1/analytics/regions:
+    get:
+      tags: [Analytics]
+      summary: High-risk region summaries (Agronomist & Admin)
+      parameters:
+        - name: crop_type
+          in: query
+          schema: { type: string }
+        - { $ref: '#/components/parameters/FromDateParam' }
+        - { $ref: '#/components/parameters/ToDateParam' }
+      responses:
+        '200':
+          description: Anonymized region summaries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/RegionSummariesResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+
+  /api/v1/analytics/risk-alerts:
+    get:
+      tags: [Analytics]
+      summary: Proactive pathogen spike and weather risk alerts (Agronomist & Admin)
+      parameters:
+        - name: region
+          in: query
+          schema: { type: string }
+        - name: window_days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 30, default: 7 }
+      responses:
+        '200':
+          description: Active risk alerts sorted high severity first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/RiskAlertsResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+
+  /api/v1/analytics/system-metrics:
+    get:
+      tags: [Analytics]
+      summary: Operational counts, memory/uptime, and dependency health (Admin only)
+      responses:
+        '200':
+          description: System metrics snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SystemMetricsDto' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+
+  /api/v1/knowledge/protocols:
+    get:
+      tags: [Knowledge]
+      summary: Search verified agronomic protocols (Agronomist & Admin)
+      description: Thin RBAC proxy to `rag-service` `GET /protocols`.
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 300 }
+        - name: crop
+          in: query
+          schema: { type: string, maxLength: 60 }
+        - name: condition
+          in: query
+          schema: { type: string, maxLength: 120 }
+        - name: growth_stage
+          in: query
+          schema: { type: string, maxLength: 60 }
+        - name: top_k
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 5 }
+      responses:
+        '200':
+          description: Proxied RAG protocol search payload wrapped in `{ data }`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { description: Raw JSON response from `rag-service` `GET /protocols` }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/GatewayTimeoutError' }
+
+  /api/v1/knowledge/documents:
+    post:
+      tags: [Knowledge]
+      summary: Upload and ingest a verified reference document (Admin only)
+      description: Proxies multipart upload (`PDF`, `TXT`, or `Markdown`, <= 25 MB) and metadata to `rag-service` `POST /ingest`.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, source_title]
+              properties:
+                file: { type: string, format: binary }
+                source_title: { type: string, minLength: 2, maxLength: 255 }
+                source_url: { type: string, format: uri }
+                crop: { type: string, maxLength: 60 }
+                condition: { type: string, maxLength: 120 }
+                growth_stage: { type: string, maxLength: 60 }
+      responses:
+        '201':
+          description: Proxied RAG ingestion response wrapped in `{ data }`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { description: Raw JSON response from `rag-service` `POST /ingest` }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '413': { $ref: '#/components/responses/PayloadTooLargeError' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaError' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/GatewayTimeoutError' }
+
+  /api/v1/knowledge/documents/{documentId}:
+    put:
+      tags: [Knowledge]
+      summary: Update reference document metadata or replace file (Admin only)
+      description: Proxies to `rag-service` `PUT /documents/{documentId}`. Requires either a `file` upload or at least one metadata field.
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 120 }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+                source_title: { type: string, minLength: 2, maxLength: 255 }
+                source_url: { type: string, format: uri }
+                crop: { type: string, maxLength: 60 }
+                condition: { type: string, maxLength: 120 }
+                growth_stage: { type: string, maxLength: 60 }
+      responses:
+        '200':
+          description: Proxied RAG update response wrapped in `{ data }`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { description: Raw JSON response from `rag-service` `PUT /documents/:documentId` }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '413': { $ref: '#/components/responses/PayloadTooLargeError' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaError' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/GatewayTimeoutError' }
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Limit20Param:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    ScanStatusFilterParam:
+      name: status
+      in: query
+      schema: { $ref: '#/components/schemas/ScanStatus' }
+    EscalationFilterParam:
+      name: needs_expert_escalation
+      in: query
+      schema: { type: string, enum: ['true', 'false'] }
+    FromDateParam:
+      name: from
+      in: query
+      description: ISO date (`YYYY-MM-DD`) or ISO-8601 timestamp with offset
+      schema: { type: string }
+    ToDateParam:
+      name: to
+      in: query
+      description: ISO date (`YYYY-MM-DD`, inclusive through `23:59:59.999Z`) or ISO-8601 timestamp
+      schema: { type: string }
+
+  responses:
+    ValidationError:
+      description: Validation or malformed request error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    UnauthorizedError:
+      description: Missing, invalid, or expired JWT / invalid credentials
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    ForbiddenError:
+      description: Authenticated user lacks required role
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    NotFoundError:
+      description: Resource not found or owned by another user
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    ConflictError:
+      description: Duplicate email, already-resolved case, or protected admin operation
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    PayloadTooLargeError:
+      description: Uploaded file exceeds configured limit (`10 MB` images, `25 MB` KB docs)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    UnsupportedMediaError:
+      description: Disallowed MIME type or failed magic-byte check
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    RateLimitedError:
+      description: Too many requests within window
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    UpstreamError:
+      description: Upstream AI service returned non-2xx or invalid JSON/schema (`502`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    ServiceUnavailableError:
+      description: Database, storage, or AI service unreachable or unconfigured (`503`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    GatewayTimeoutError:
+      description: Upstream AI service timed out (`504`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+  schemas:
+    UserRole:
+      type: string
+      enum: [farmer, agronomist, admin]
+    PlantingStage:
+      type: string
+      enum: [seedling, vegetative, flowering, fruiting, harvest, dormant]
+    CvCategory:
+      type: string
+      enum: [fungal, bacterial, viral, pest, nutrient_deficiency, healthy, unknown]
+    ScanStatus:
+      type: string
+      enum: [completed, escalated, resolved]
+    DependencyStatus:
+      type: string
+      enum: [up, down, not_configured]
+
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: VALIDATION_ERROR }
+            message: { type: string, example: Request validation failed }
+            details: {}
+            request_id: { type: string, example: 8685ce79-dd6f-46e0-844b-6f572908f27d }
+
+    PaginationMeta:
+      type: object
+      required: [page, limit, total, total_pages]
+      properties:
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 20 }
+        total: { type: integer, example: 42 }
+        total_pages: { type: integer, example: 3 }
+
+    ReadinessResponse:
+      type: object
+      required: [status, timestamp, dependencies]
+      properties:
+        status: { type: string, enum: [ready, not_ready] }
+        timestamp: { type: string, format: date-time }
+        dependencies:
+          type: object
+          required: [database, cv_service, agent_service, rag_service]
+          properties:
+            database: { $ref: '#/components/schemas/DependencyStatus' }
+            cv_service: { $ref: '#/components/schemas/DependencyStatus' }
+            agent_service: { $ref: '#/components/schemas/DependencyStatus' }
+            rag_service: { $ref: '#/components/schemas/DependencyStatus' }
+
+    UserPublic:
+      type: object
+      required: [id, name, email, role, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: Demo Farmer }
+        email: { type: string, format: email, example: farmer@demo.local }
+        role: { $ref: '#/components/schemas/UserRole' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    RegisterRequest:
+      type: object
+      required: [name, email, password]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        email: { type: string, format: email, maxLength: 255 }
+        password: { type: string, minLength: 8, maxLength: 128 }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email: { type: string, format: email, maxLength: 255 }
+        password: { type: string, minLength: 1, maxLength: 128 }
+
+    AuthResponse:
+      type: object
+      required: [access_token, token_type, expires_in, user]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: string, example: 24h }
+        user: { $ref: '#/components/schemas/UserPublic' }
+
+    CreateUserRequest:
+      type: object
+      required: [name, email, password, role]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        email: { type: string, format: email, maxLength: 255 }
+        password: { type: string, minLength: 8, maxLength: 128 }
+        role: { $ref: '#/components/schemas/UserRole' }
+
+    UpdateUserRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        role: { $ref: '#/components/schemas/UserRole' }
+
+    Farm:
+      type: object
+      required: [id, user_id, farm_name, region, latitude, longitude, crop_type, planting_stage, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        farm_name: { type: string, example: Green Valley Tomato Plot }
+        region: { type: string, example: oromia }
+        latitude: { type: number, minimum: -90, maximum: 90, example: 8.9806 }
+        longitude: { type: number, minimum: -180, maximum: 180, example: 38.7578 }
+        crop_type: { type: string, example: tomato }
+        planting_stage:
+          allOf: [{ $ref: '#/components/schemas/PlantingStage' }]
+          nullable: true
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    CreateFarmRequest:
+      type: object
+      required: [farm_name, region, latitude, longitude, crop_type]
+      additionalProperties: false
+      properties:
+        farm_name: { type: string, minLength: 2, maxLength: 120 }
+        region: { type: string, minLength: 2, maxLength: 100 }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+        crop_type: { type: string, minLength: 2, maxLength: 60 }
+        planting_stage:
+          allOf: [{ $ref: '#/components/schemas/PlantingStage' }]
+          nullable: true
+
+    UpdateFarmRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        farm_name: { type: string, minLength: 2, maxLength: 120 }
+        region: { type: string, minLength: 2, maxLength: 100 }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+        crop_type: { type: string, minLength: 2, maxLength: 60 }
+        planting_stage:
+          allOf: [{ $ref: '#/components/schemas/PlantingStage' }]
+          nullable: true
+
+    CvPrediction:
+      type: object
+      required: [label, category, confidence, bbox]
+      properties:
+        label: { type: string, example: Early Blight }
+        category: { $ref: '#/components/schemas/CvCategory' }
+        confidence: { type: number, minimum: 0, maximum: 1, example: 0.89 }
+        bbox:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: { type: number }
+          description: Pixel coordinates `[x_min, y_min, x_max, y_max]`
+          example: [120, 85, 340, 290]
+
+    WeatherSnapshot:
+      oneOf:
+        - type: object
+          required: [status, provider, temperature_c, relative_humidity_pct, precipitation_probability_pct, rainfall_mm_current, forecast_summary, latitude, longitude, fetched_at]
+          properties:
+            status: { type: string, enum: [ok] }
+            provider: { type: string, example: open-meteo }
+            temperature_c: { type: number, example: 23.4 }
+            relative_humidity_pct: { type: number, example: 84 }
+            precipitation_probability_pct: { type: number, example: 70 }
+            rainfall_mm_current: { type: number, example: 0.2 }
+            forecast_summary: { type: string, example: High rain probability (70%) in next 24h }
+            latitude: { type: number, example: 8.9806 }
+            longitude: { type: number, example: 38.7578 }
+            fetched_at: { type: string, format: date-time }
+        - type: object
+          required: [status, provider, error, latitude, longitude, fetched_at]
+          properties:
+            status: { type: string, enum: [unavailable] }
+            provider: { type: string, example: open-meteo }
+            error: { type: string, example: WEATHER_UPSTREAM_FAILED }
+            latitude: { type: number }
+            longitude: { type: number }
+            fetched_at: { type: string, format: date-time }
+
+    AnonymizedWeatherSnapshot:
+      description: Same as `WeatherSnapshot` with `latitude` and `longitude` stripped for triage privacy.
+      type: object
+      properties:
+        status: { type: string, enum: [ok, unavailable] }
+        provider: { type: string }
+        temperature_c: { type: number }
+        relative_humidity_pct: { type: number }
+        precipitation_probability_pct: { type: number }
+        rainfall_mm_current: { type: number }
+        forecast_summary: { type: string }
+        error: { type: string }
+        fetched_at: { type: string, format: date-time }
+
+    Citation:
+      type: object
+      required: [source_title, source_url]
+      properties:
+        source_title: { type: string, example: FAO Integrated Pest Management Guide - Tomato }
+        source_url: { type: string, format: uri, example: https://example.org/fao-tomato-ipm }
+
+    TreatmentPlan:
+      type: object
+      required: [diagnosis_summary, treatment_steps, dosage_and_timing, preventive_measures, uncertainty_notice]
+      properties:
+        diagnosis_summary: { type: string }
+        treatment_steps:
+          type: array
+          items: { type: string }
+        dosage_and_timing: { type: string, nullable: true }
+        preventive_measures:
+          type: array
+          items: { type: string }
+        uncertainty_notice: { type: string, nullable: true }
+        withheld_reason: { type: string, nullable: true }
+
+    ExpertReviewSummary:
+      type: object
+      required: [id, decision, verified_diagnosis, notes, resolved_at, agronomist_name]
+      properties:
+        id: { type: string, format: uuid }
+        decision: { type: string, enum: [confirmed, corrected] }
+        verified_diagnosis: { type: string, example: Late Blight }
+        notes: { type: string }
+        resolved_at: { type: string, format: date-time }
+        agronomist_name: { type: string, nullable: true, example: Demo Agronomist }
+
+    ScanDto:
+      type: object
+      required: [id, farm_id, image_url, cv_label, cv_category, detected_crop, confidence, bounding_boxes_json, weather_json, treatment_plan_json, citations_json, farmer_notes, needs_expert_escalation, status, created_at, updated_at, expert_review, advisory_disclaimer]
+      properties:
+        id: { type: string, format: uuid }
+        farm_id: { type: string, format: uuid }
+        image_url: { type: string, nullable: true, description: Short-lived presigned GET URL (`null` if storage is unconfigured) }
+        cv_label: { type: string, example: Early Blight }
+        cv_category: { $ref: '#/components/schemas/CvCategory' }
+        detected_crop: { type: string, nullable: true, example: tomato }
+        confidence: { type: number, minimum: 0, maximum: 1, example: 0.89 }
+        bounding_boxes_json:
+          type: array
+          items: { $ref: '#/components/schemas/CvPrediction' }
+        weather_json: { $ref: '#/components/schemas/WeatherSnapshot' }
+        treatment_plan_json: { $ref: '#/components/schemas/TreatmentPlan' }
+        citations_json:
+          type: array
+          items: { $ref: '#/components/schemas/Citation' }
+        farmer_notes: { type: string, nullable: true }
+        needs_expert_escalation: { type: boolean }
+        status: { $ref: '#/components/schemas/ScanStatus' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        expert_review:
+          allOf: [{ $ref: '#/components/schemas/ExpertReviewSummary' }]
+          nullable: true
+        advisory_disclaimer: { type: string }
+
+    ChatMessage:
+      type: object
+      required: [id, scan_id, sender, message_text, citations_json, is_refusal, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        scan_id: { type: string, format: uuid }
+        sender: { type: string, enum: [user, assistant] }
+        message_text: { type: string }
+        citations_json:
+          type: array
+          items: { $ref: '#/components/schemas/Citation' }
+        is_refusal: { type: boolean }
+        created_at: { type: string, format: date-time }
+
+    SendChatResponse:
+      type: object
+      required: [user_message, assistant_message, refusal_reason, advisory_disclaimer]
+      properties:
+        user_message: { $ref: '#/components/schemas/ChatMessage' }
+        assistant_message: { $ref: '#/components/schemas/ChatMessage' }
+        refusal_reason: { type: string, nullable: true }
+        advisory_disclaimer: { type: string }
+
+    TriageCaseDto:
+      type: object
+      required: [id, image_url, cv_label, cv_category, detected_crop, confidence, bounding_boxes_json, weather_json, farmer_notes, needs_expert_escalation, status, created_at, updated_at, farm_context, expert_review]
+      properties:
+        id: { type: string, format: uuid }
+        image_url: { type: string, nullable: true }
+        cv_label: { type: string }
+        cv_category: { $ref: '#/components/schemas/CvCategory' }
+        detected_crop: { type: string, nullable: true }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        bounding_boxes_json:
+          type: array
+          items: { $ref: '#/components/schemas/CvPrediction' }
+        weather_json: { $ref: '#/components/schemas/AnonymizedWeatherSnapshot' }
+        farmer_notes: { type: string, nullable: true }
+        needs_expert_escalation: { type: boolean }
+        status: { $ref: '#/components/schemas/ScanStatus' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        farm_context:
+          type: object
+          required: [region, crop_type, planting_stage]
+          properties:
+            region: { type: string }
+            crop_type: { type: string }
+            planting_stage: { type: string, nullable: true }
+        expert_review:
+          allOf: [{ $ref: '#/components/schemas/ExpertReviewSummary' }]
+          nullable: true
+
+    SubmitReviewRequest:
+      type: object
+      required: [decision, verified_diagnosis, notes]
+      additionalProperties: false
+      properties:
+        decision: { type: string, enum: [confirmed, corrected] }
+        verified_diagnosis: { type: string, minLength: 2, maxLength: 150 }
+        notes: { type: string, minLength: 5, maxLength: 3000 }
+
+    DiseaseFrequencyResponse:
+      type: object
+      required: [range, total_scans, items]
+      properties:
+        range:
+          type: object
+          properties:
+            from: { type: string, format: date-time }
+            to: { type: string, format: date-time }
+        total_scans: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            required: [label, category, count, percentage, avg_confidence, escalated_count]
+            properties:
+              label: { type: string }
+              category: { $ref: '#/components/schemas/CvCategory' }
+              count: { type: integer }
+              percentage: { type: number }
+              avg_confidence: { type: number }
+              escalated_count: { type: integer }
+
+    OutbreakTrendsResponse:
+      type: object
+      required: [interval, range, points]
+      properties:
+        interval: { type: string, enum: [day, week, month] }
+        range:
+          type: object
+          properties:
+            from: { type: string, format: date-time }
+            to: { type: string, format: date-time }
+        points:
+          type: array
+          items:
+            type: object
+            required: [period, label, region, count]
+            properties:
+              period: { type: string, format: date-time }
+              label: { type: string }
+              region: { type: string }
+              count: { type: integer }
+
+    RegionSummariesResponse:
+      type: object
+      required: [range, regions]
+      properties:
+        range:
+          type: object
+          properties:
+            from: { type: string, format: date-time }
+            to: { type: string, format: date-time }
+        regions:
+          type: array
+          items:
+            type: object
+            required: [region, total_scans, diseased_scans, escalated_scans, affected_farm_count, dominant_condition, avg_humidity_pct, risk_level]
+            properties:
+              region: { type: string }
+              total_scans: { type: integer }
+              diseased_scans: { type: integer }
+              escalated_scans: { type: integer }
+              affected_farm_count: { type: integer }
+              dominant_condition: { type: string, nullable: true }
+              avg_humidity_pct: { type: number, nullable: true }
+              risk_level: { type: string, enum: [low, moderate, high] }
+
+    RiskAlertsResponse:
+      type: object
+      required: [window_days, generated_at, alerts]
+      properties:
+        window_days: { type: integer }
+        generated_at: { type: string, format: date-time }
+        alerts:
+          type: array
+          items:
+            type: object
+            required: [type, severity, region, title, message, metrics, thresholds, detected_at]
+            properties:
+              type: { type: string, enum: [pathogen_spike, weather_risk] }
+              severity: { type: string, enum: [moderate, high] }
+              region: { type: string }
+              title: { type: string }
+              message: { type: string }
+              condition: { type: string }
+              metrics: { type: object, additionalProperties: true }
+              thresholds:
+                type: object
+                additionalProperties: { type: number }
+              detected_at: { type: string, format: date-time }
+
+    SystemMetricsDto:
+      type: object
+      required: [uptime_seconds, memory_mb, counts, dependencies, generated_at]
+      properties:
+        uptime_seconds: { type: integer }
+        memory_mb:
+          type: object
+          required: [rss, heap_used, heap_total]
+          properties:
+            rss: { type: number }
+            heap_used: { type: number }
+            heap_total: { type: number }
+        counts:
+          type: object
+          required: [users_by_role, total_farms, total_scans, scans_last_24h, open_escalations, resolved_escalations]
+          properties:
+            users_by_role:
+              type: object
+              additionalProperties: { type: integer }
+            total_farms: { type: integer }
+            total_scans: { type: integer }
+            scans_last_24h: { type: integer }
+            open_escalations: { type: integer }
+            resolved_escalations: { type: integer }
+        dependencies:
+          type: object
+          required: [database, cv_service, agent_service, rag_service]
+          properties:
+            database: { $ref: '#/components/schemas/DependencyStatus' }
+            cv_service: { $ref: '#/components/schemas/DependencyStatus' }
+            agent_service: { $ref: '#/components/schemas/DependencyStatus' }
+            rag_service: { $ref: '#/components/schemas/DependencyStatus' }
+        generated_at: { type: string, format: date-time }

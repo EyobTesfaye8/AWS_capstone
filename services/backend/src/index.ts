@@ -1,6 +1,7 @@
 import type { Server } from 'node:http';
 import { app } from './app';
 import { env } from './config/env';
+import { s3Config } from './config/s3';
 import { checkDatabaseHealth, closePool } from './db/pool';
 import { logger } from './utils/logger.util';
 
@@ -14,6 +15,17 @@ async function bootstrap(): Promise<void> {
     logger.warn('PostgreSQL is unreachable at startup; continuing to boot (readiness will report 503).');
   } else {
     logger.info('PostgreSQL connection verified');
+  }
+
+  if (s3Config.isConfigured) {
+    logger.info(
+      { storageProvider: s3Config.provider, bucket: s3Config.bucket, region: s3Config.region },
+      'Object storage configured',
+    );
+  } else {
+    logger.warn(
+      'No AWS S3 or Cloudflare R2 storage configured (using "testing" placeholder). Image uploads will return 503 until configured.',
+    );
   }
 
   const server: Server = app.listen(env.PORT, () => {

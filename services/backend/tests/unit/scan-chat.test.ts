@@ -375,6 +375,12 @@ describe('scanService.createScan', () => {
       requestId: 'req-123',
     });
 
+    expect(mockedCvClient.predictCropImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cropHint: sampleFarm.crop_type,
+        requestId: 'req-123',
+      }),
+    );
     expect(dto.image_url).toBe('https://signed.example.com/leaf.jpg');
     expect(dto).not.toHaveProperty('image_key');
     expect(dto.expert_review).toBeNull();
