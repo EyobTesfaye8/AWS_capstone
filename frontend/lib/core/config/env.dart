@@ -7,16 +7,15 @@ class AppEnv {
     defaultValue: 'development',
   );
 
-  /// Default points to the Android emulator loopback alias for localhost:3000.
+  /// Default points to the deployed AWS EC2 Backend API.
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:3000/api/v1',
+    defaultValue: 'http://51.20.78.230:3000/api/v1',
   );
 
-  /// When true, the app starts in clearly-labeled offline demo workspace mode
-  /// so every screen works without requiring a live backend server.
+  /// Live API mode is enabled by default now that AWS integration is complete.
   static const bool defaultDemoMode = bool.fromEnvironment(
     'DEMO_MODE',
-    defaultValue: true,
+    defaultValue: false,
   );
 }

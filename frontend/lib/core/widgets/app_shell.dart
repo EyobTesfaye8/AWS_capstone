@@ -11,7 +11,6 @@ import '../../features/knowledge_base/presentation/providers/knowledge_provider.
 import '../../features/notifications/presentation/providers/notifications_provider.dart';
 import '../../features/qa_chat/presentation/providers/chat_provider.dart';
 import '../../features/triage/presentation/providers/triage_provider.dart';
-import '../constants/roles.dart';
 import '../theme/app_colors.dart';
 
 class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
@@ -155,15 +154,6 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
                       case 'help':
                         context.push('/help');
                         break;
-                      case 'role_farmer':
-                        await auth.switchDemoRole(UserRole.farmer);
-                        break;
-                      case 'role_agronomist':
-                        await auth.switchDemoRole(UserRole.agronomist);
-                        break;
-                      case 'role_admin':
-                        await auth.switchDemoRole(UserRole.admin);
-                        break;
                       case 'logout':
                         await auth.logout();
                         if (context.mounted) {
@@ -203,7 +193,7 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${auth.role.displayName}${auth.isDemoMode ? ' · Demo' : ''}',
+                            auth.role.displayName,
                             style: const TextStyle(
                               color: AppColors.muted,
                               fontSize: 11,
@@ -253,34 +243,6 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
                         ],
                       ),
                     ),
-                    if (auth.isDemoMode) ...[
-                      const PopupMenuDivider(),
-                      const PopupMenuItem<String>(
-                        enabled: false,
-                        height: 28,
-                        child: Text(
-                          'DEMO ROLE PREVIEW',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ),
-                      const PopupMenuItem(
-                        value: 'role_farmer',
-                        child: Text('Switch to Farmer'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'role_agronomist',
-                        child: Text('Switch to Agronomist'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'role_admin',
-                        child: Text('Switch to Admin'),
-                      ),
-                    ],
                     const PopupMenuDivider(),
                     const PopupMenuItem(
                       value: 'logout',
