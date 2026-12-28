@@ -87,42 +87,45 @@ function toAgentWeather(weather: WeatherSnapshot): AgentWeatherContext {
 }
 
 export function parseAgentSources(sources: string[], ragPassages: RagPassage[] = []): Citation[] {
-  return sources
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-    .map((entry) => {
-      // Live agent formats citations as "<source_title> - <source_url>"
-      const sepIdx = entry.lastIndexOf(' - http');
-      if (sepIdx > 0) {
-        return {
-          source_title: entry.slice(0, sepIdx).trim(),
-          source_url: entry.slice(sepIdx + 3).trim(),
-        };
-      }
+  const seen = new Set<string>();
+  const citations: Citation[] = [];
 
-      if (/^https?:\/\//i.test(entry)) {
-        const matched = ragPassages.find((p) => p.source_url === entry);
-        return {
-          source_title: matched?.source_title ?? entry,
-          source_url: entry,
-        };
-      }
+  for (const rawEntry of sources) {
+    const entry = rawEntry.trim();
+    if (!entry) continue;
 
-      const matched = ragPassages.find(
-        (p) => p.source_title.toLowerCase() === entry.toLowerCase() || p.chunk_id === entry,
-      );
-      if (matched) {
-        return {
-          source_title: matched.source_title,
-          source_url: matched.source_url,
-        };
-      }
-
-      return {
-        source_title: entry,
-        source_url: '',
+    let citation: Citation;
+    // Live agent formats citations as "<source_title> - <source_url>" (leaves trailing " -" when URL is empty)
+    const sepIdx = entry.lastIndexOf(' - http');
+    if (sepIdx > 0) {
+      citation = {
+        source_title: entry.slice(0, sepIdx).trim(),
+        source_url: entry.slice(sepIdx + 3).trim(),
       };
-    });
+    } else if (/^https?:\/\//i.test(entry)) {
+      const matched = ragPassages.find((p) => p.source_url === entry);
+      citation = {
+        source_title: matched?.source_title ?? entry,
+        source_url: entry,
+      };
+    } else {
+      const cleanedTitle = entry.replace(/\s+-\s*$/, '').trim();
+      const matched = ragPassages.find(
+        (p) => p.source_title.toLowerCase() === cleanedTitle.toLowerCase() || p.chunk_id === cleanedTitle,
+      );
+      citation = matched
+        ? { source_title: matched.source_title, source_url: matched.source_url }
+        : { source_title: cleanedTitle, source_url: '' };
+    }
+
+    const dedupeKey = `${citation.source_title.toLowerCase()}|${citation.source_url}`;
+    if (!seen.has(dedupeKey)) {
+      seen.add(dedupeKey);
+      citations.push(citation);
+    }
+  }
+
+  return citations;
 }
 
 async function callAgentAssess(

@@ -17,6 +17,7 @@ export const servicesConfig = {
   rag: {
     name: 'rag-service',
     baseUrl: env.RAG_SERVICE_URL.replace(/\/+$/, ''),
+    apiKey: isTestingValue(env.RAG_API_KEY) ? '' : env.RAG_API_KEY,
     timeoutMs: env.RAG_SERVICE_TIMEOUT_MS,
     ingestTimeoutMs: env.RAG_INGEST_TIMEOUT_MS,
     isConfigured: isConfiguredUrl(env.RAG_SERVICE_URL),

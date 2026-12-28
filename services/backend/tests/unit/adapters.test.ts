@@ -29,6 +29,7 @@ const { mockS3Send, mockGetSignedUrl, mockS3State, mockServicesState } = vi.hois
     rag: {
       name: 'rag-service',
       baseUrl: 'http://rag.local:8002',
+      apiKey: '',
       timeoutMs: 1000,
       ingestTimeoutMs: 2000,
       isConfigured: false,
@@ -68,6 +69,7 @@ import {
 } from '../../src/services/agent-client.service';
 import {
   ingestDocument,
+  normalizeRagPassages,
   searchProtocols,
   updateDocument,
 } from '../../src/services/rag-client.service';
@@ -99,6 +101,7 @@ beforeEach(() => {
   mockServicesState.cv.apiKey = '';
   mockServicesState.agent.isConfigured = false;
   mockServicesState.rag.isConfigured = false;
+  mockServicesState.rag.apiKey = '';
   mockS3Send.mockReset();
   mockGetSignedUrl.mockReset();
 });
@@ -583,13 +586,19 @@ describe('agent-client.service', () => {
     ];
     expect(
       parseAgentSources(
-        ['FAO Guide - https://example.org/a', 'https://example.org/fao', 'doc_1'],
+        [
+          'FAO Guide - https://example.org/a',
+          'https://example.org/fao',
+          'doc_1',
+          'EIAR Guide -',
+          'EIAR Guide -',
+        ],
         passages,
       ),
     ).toEqual([
       { source_title: 'FAO Guide', source_url: 'https://example.org/a' },
       { source_title: 'FAO Tomato Guide', source_url: 'https://example.org/fao' },
-      { source_title: 'FAO Tomato Guide', source_url: 'https://example.org/fao' },
+      { source_title: 'EIAR Guide', source_url: '' },
     ]);
   });
 });
@@ -678,5 +687,46 @@ describe('rag-client.service', () => {
     expect(fileUpdateBody).toBeInstanceOf(FormData);
     expect(fileUpdateBody.get('file')).toBeInstanceOf(Blob);
     expect(fileUpdateBody.get('condition')).toBe('early_blight');
+  });
+
+  it('sends X-API-Key on ingest/update when RAG_API_KEY is configured and normalizes compat /protocols results', async () => {
+    mockServicesState.rag.isConfigured = true;
+    mockServicesState.rag.apiKey = 'rag-admin-secret';
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ document_id: 'd2' }), { status: 201 }));
+
+    await ingestDocument({
+      buffer: Buffer.from('pdf-data'),
+      filename: 'guide.pdf',
+      mimeType: 'application/pdf',
+      metadata: { source_title: 'EIAR Guide' },
+    });
+    expect(fetchSpy.mock.calls[0][1]?.headers).toMatchObject({
+      'X-API-Key': 'rag-admin-secret',
+    });
+
+    const normalized = normalizeRagPassages({
+      query: 'tomato early blight',
+      results: [
+        {
+          document_id: 'doc-tomato-c0477c30',
+          source_title: 'EIAR Guide',
+          source_url: null,
+          page_number: 1,
+          score: 0.9999,
+          passage: 'Concentric dark brown spots on older lower leaves.',
+        },
+      ],
+    });
+    expect(normalized).toEqual([
+      {
+        chunk_id: 'doc-tomato-c0477c30_p1_0',
+        text: 'Concentric dark brown spots on older lower leaves.',
+        source_title: 'EIAR Guide',
+        source_url: '',
+        relevance_score: 0.9999,
+      },
+    ]);
   });
 });
