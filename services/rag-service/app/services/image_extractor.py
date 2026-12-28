@@ -224,12 +224,35 @@ def extract_images_from_pdf(
                     nearby = page_text[:450].strip()
 
                 ext = str(extracted.get("ext", "png")).lower()
-                if ext not in {"png", "jpg", "jpeg", "webp"}:
-                    ext = "png"
-
                 image_id = f"{document_id}_p{page_num}_img{embedded_on_page + 1}"
-                image_file = out_dir / f"{image_id}.{ext}"
-                image_file.write_bytes(raw_bytes)
+
+                if ext not in {"png", "jpg", "jpeg", "webp"}:
+                    # PDFs often embed JPEG2000 (jp2/jpx), TIFF, or JBIG2 which browsers cannot
+                    # render inside <img> tags. Transcode to real browser-safe PNG via Pillow.
+                    import io
+                    from PIL import Image
+
+                    ext = "png"
+                    image_file = out_dir / f"{image_id}.{ext}"
+                    try:
+                        with Image.open(io.BytesIO(raw_bytes)) as pil_img:
+                            if pil_img.mode not in ("RGB", "RGBA", "L"):
+                                pil_img = pil_img.convert("RGB")
+                            elif pil_img.mode == "L":
+                                pil_img = pil_img.convert("RGB")
+                            pil_img.save(str(image_file), format="PNG")
+                            width, height = pil_img.size
+                    except Exception as conv_exc:
+                        logger.warning(
+                            "Failed to convert non-web image (%s) for %s: %s; skipping.",
+                            extracted.get("ext"),
+                            image_id,
+                            conv_exc,
+                        )
+                        continue
+                else:
+                    image_file = out_dir / f"{image_id}.{ext}"
+                    image_file.write_bytes(raw_bytes)
 
                 assets.append(
                     ExtractedImageAsset(
