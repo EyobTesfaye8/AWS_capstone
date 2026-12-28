@@ -33,7 +33,7 @@ export function AdminUsersPage() {
   const [role, setRole] = useState<'agronomist' | 'admin' | 'farmer'>('agronomist');
   const [creating, setCreating] = useState(false);
 
-  const specialistUrl = `${window.location.origin}/specialist/triage`;
+  const specialistUrl = `${window.location.origin}/specialist`;
   const hasAdminToken = Boolean(getBackendToken()) && backendUser?.role === 'admin';
 
   const loadUsers = async () => {

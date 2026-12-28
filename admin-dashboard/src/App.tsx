@@ -28,10 +28,11 @@ export function App() {
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
-              {/* Standalone Agricultural Specialist Portal (completely separate from Admin Portal!) */}
+              {/* Standalone Agricultural Specialist Portal (single login gate unlocks BOTH tabs) */}
               <Route path="/specialist" element={<SpecialistLayout />}>
-                <Route index element={<Navigate to="/specialist/triage" replace />} />
-                <Route path="triage" element={<TriagePage />} />
+                <Route index element={<Navigate to="/specialist/cases" replace />} />
+                <Route path="cases" element={<TriagePage />} />
+                <Route path="triage" element={<Navigate to="/specialist/cases" replace />} />
                 <Route path="assistant" element={<SpecialistAssistantPage />} />
               </Route>
 
