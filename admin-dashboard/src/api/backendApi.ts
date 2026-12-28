@@ -194,3 +194,32 @@ export async function translateWithAws(text: string, targetLanguage: string): Pr
   });
   return data.translated_text;
 }
+
+export interface ManagedUser extends BackendUser {
+  created_at?: string;
+}
+
+export async function fetchUsers(role?: 'farmer' | 'agronomist' | 'admin') {
+  const { data } = await backendClient().get<{
+    data: ManagedUser[];
+    pagination: { page: number; limit: number; total: number; total_pages: number };
+  }>('/users', { params: { page: 1, limit: 50, ...(role ? { role } : {}) } });
+  return data.data ?? [];
+}
+
+export async function createBackendUser(payload: {
+  name: string;
+  email: string;
+  password: string;
+  role: 'agronomist' | 'admin' | 'farmer';
+}): Promise<ManagedUser> {
+  const { data } = await backendClient().post<{ data?: ManagedUser } & ManagedUser>(
+    '/users',
+    payload,
+  );
+  return data.data ?? data;
+}
+
+export async function deleteBackendUser(userId: string): Promise<void> {
+  await backendClient().delete(`/users/${encodeURIComponent(userId)}`);
+}

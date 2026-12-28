@@ -1,9 +1,11 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './components/AppLayout';
 import { ProtectedRoute } from './components/ProtectedRoute';
+import { SpecialistLayout } from './components/SpecialistLayout';
 import { AuthProvider } from './context/AuthContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { ToastProvider } from './context/ToastContext';
+import { AdminUsersPage } from './pages/AdminUsersPage';
 import { CropCategoriesPage } from './pages/CropCategoriesPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DocumentDetailPage } from './pages/DocumentDetailPage';
@@ -26,6 +28,14 @@ export function App() {
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
+              {/* Standalone Agricultural Specialist Portal (completely separate from Admin Portal!) */}
+              <Route path="/specialist" element={<SpecialistLayout />}>
+                <Route index element={<Navigate to="/specialist/triage" replace />} />
+                <Route path="triage" element={<TriagePage />} />
+                <Route path="assistant" element={<SpecialistAssistantPage />} />
+              </Route>
+
+              {/* Admin Portal */}
               <Route
                 element={
                   <ProtectedRoute>
@@ -34,6 +44,8 @@ export function App() {
                 }
               >
                 <Route path="/" element={<DashboardPage />} />
+                <Route path="/outbreaks" element={<OutbreakAnalyticsPage />} />
+                <Route path="/users" element={<AdminUsersPage />} />
                 <Route path="/upload" element={<UploadDocumentsPage />} />
                 <Route path="/documents" element={<DocumentLibraryPage />} />
                 <Route path="/documents/:documentId" element={<DocumentDetailPage />} />
@@ -41,12 +53,6 @@ export function App() {
                 <Route path="/pipeline" element={<ProcessingPipelinePage />} />
                 <Route path="/vector-db" element={<VectorDatabasePage />} />
                 <Route path="/rag-testing" element={<RagTestingPage />} />
-                <Route path="/triage" element={<Navigate to="/specialist/triage" replace />} />
-                <Route path="/outbreaks" element={<OutbreakAnalyticsPage />} />
-                <Route path="/specialist" element={<Navigate to="/specialist/triage" replace />} />
-                <Route path="/specialist/triage" element={<TriagePage />} />
-                <Route path="/specialist/assistant" element={<SpecialistAssistantPage />} />
-                <Route path="/specialist/outbreaks" element={<OutbreakAnalyticsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
