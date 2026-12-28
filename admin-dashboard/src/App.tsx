@@ -13,6 +13,7 @@ import { OutbreakAnalyticsPage } from './pages/OutbreakAnalyticsPage';
 import { ProcessingPipelinePage } from './pages/ProcessingPipelinePage';
 import { RagTestingPage } from './pages/RagTestingPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { SpecialistAssistantPage } from './pages/SpecialistAssistantPage';
 import { TriagePage } from './pages/TriagePage';
 import { UploadDocumentsPage } from './pages/UploadDocumentsPage';
 import { VectorDatabasePage } from './pages/VectorDatabasePage';
@@ -40,8 +41,12 @@ export function App() {
                 <Route path="/pipeline" element={<ProcessingPipelinePage />} />
                 <Route path="/vector-db" element={<VectorDatabasePage />} />
                 <Route path="/rag-testing" element={<RagTestingPage />} />
-                <Route path="/triage" element={<TriagePage />} />
+                <Route path="/triage" element={<Navigate to="/specialist/triage" replace />} />
                 <Route path="/outbreaks" element={<OutbreakAnalyticsPage />} />
+                <Route path="/specialist" element={<Navigate to="/specialist/triage" replace />} />
+                <Route path="/specialist/triage" element={<TriagePage />} />
+                <Route path="/specialist/assistant" element={<SpecialistAssistantPage />} />
+                <Route path="/specialist/outbreaks" element={<OutbreakAnalyticsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />

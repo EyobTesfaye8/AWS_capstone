@@ -1,6 +1,7 @@
 import {
   Activity,
   BarChart3,
+  Bot,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -10,9 +11,12 @@ import {
   FolderOpen,
   LayoutDashboard,
   LogOut,
+  MapPin,
   Menu,
   Settings,
+  ShieldCheck,
   Sprout,
+  Stethoscope,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -21,17 +25,22 @@ import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { FarmPrintLogo } from './Logo';
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+const ADMIN_NAV_ITEMS = [
+  { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/outbreaks', label: 'Outbreak Map & Analytics', icon: BarChart3 },
   { to: '/upload', label: 'Upload Documents', icon: FileUp },
   { to: '/documents', label: 'Document Library', icon: FolderOpen },
   { to: '/crops', label: 'Crop Categories', icon: Sprout },
   { to: '/pipeline', label: 'Processing Pipeline', icon: Activity },
   { to: '/vector-db', label: 'Vector Database', icon: Database },
   { to: '/rag-testing', label: 'RAG Testing', icon: FlaskConical },
-  { to: '/triage', label: 'Specialist Triage', icon: ClipboardCheck },
-  { to: '/outbreaks', label: 'Outbreak Analytics', icon: BarChart3 },
-  { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/settings', label: 'RAG & API Settings', icon: Settings },
+];
+
+const SPECIALIST_NAV_ITEMS = [
+  { to: '/specialist/triage', label: 'Escalated Case Review', icon: ClipboardCheck, end: true },
+  { to: '/specialist/assistant', label: 'AI Research Assistant', icon: Bot },
+  { to: '/specialist/outbreaks', label: 'Regional Outbreak Map', icon: MapPin },
 ];
 
 const ROUTE_TITLES: Record<string, { title: string; subtitle: string }> = {
@@ -63,6 +72,18 @@ const ROUTE_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: 'RAG Testing Interface',
     subtitle: 'Test text and image-based retrieval with separated evidence and generated answers',
   },
+  '/specialist/triage': {
+    title: 'Specialist Portal — Escalated Case Review',
+    subtitle: 'Review low-confidence AI scans, translate farmer notes (AWS Amharic), and issue verified diagnoses',
+  },
+  '/specialist/assistant': {
+    title: 'Specialist Portal — AI Research Assistant',
+    subtitle: 'Query FarmPrint RAG (Gemini + Pinecone + EIAR/MoA guides) to verify treatments before responding',
+  },
+  '/specialist/outbreaks': {
+    title: 'Specialist Portal — Regional Outbreak Map',
+    subtitle: 'Track live disease hotspots, weather-driven risk alerts, and regional summaries across Ethiopia',
+  },
   '/triage': {
     title: 'Agronomist Specialist Triage',
     subtitle: 'Review escalated low-confidence crop scans, confirm or correct diagnoses, and resolve cases',
@@ -85,6 +106,8 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
 
+  const isSpecialistPortal = location.pathname.startsWith('/specialist');
+  const activeNavItems = isSpecialistPortal ? SPECIALIST_NAV_ITEMS : ADMIN_NAV_ITEMS;
   const headerMeta = ROUTE_TITLES[location.pathname] ?? ROUTE_TITLES['/'];
 
   const handleSignOut = () => {
@@ -94,7 +117,35 @@ export function AppLayout() {
 
   const renderNavLinks = (isCollapsed: boolean) => (
     <nav className="flex-1 space-y-1 px-3 py-4 overflow-y-auto">
-      {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+      {!isCollapsed && (
+        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-[11px] font-semibold">
+          <NavLink
+            to="/"
+            onClick={() => setMobileOpen(false)}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 transition-colors ${
+              !isSpecialistPortal
+                ? 'bg-white text-brand-800 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Admin
+          </NavLink>
+          <NavLink
+            to="/specialist/triage"
+            onClick={() => setMobileOpen(false)}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 transition-colors ${
+              isSpecialistPortal
+                ? 'bg-white text-emerald-800 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Stethoscope className="h-3.5 w-3.5" />
+            Specialist
+          </NavLink>
+        </div>
+      )}
+      {activeNavItems.map(({ to, label, icon: Icon, end }) => (
         <NavLink
           key={to}
           to={to}

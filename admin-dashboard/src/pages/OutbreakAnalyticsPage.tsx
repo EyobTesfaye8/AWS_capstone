@@ -17,6 +17,7 @@ import {
   type RegionRiskSummary,
   type RiskAlert,
 } from '../api/backendApi';
+import { EthiopiaOutbreakMap } from '../components/EthiopiaOutbreakMap';
 
 export function OutbreakAnalyticsPage() {
   const [windowDays, setWindowDays] = useState(14);
@@ -125,6 +126,14 @@ export function OutbreakAnalyticsPage() {
             ))}
           </div>
         )}
+      </div>
+
+      {/* Disease Location Hotspot Map (OpenStreetMap + Leaflet) */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5">
+        <h3 className="mb-3 text-sm font-semibold text-slate-900">
+          Disease Location Distribution Map (Ethiopia)
+        </h3>
+        <EthiopiaOutbreakMap regions={regions} />
       </div>
 
       {/* Disease Frequency Chart */}
