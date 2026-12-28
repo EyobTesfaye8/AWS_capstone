@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/constants/app_constants.dart';
@@ -9,6 +11,7 @@ import '../../../../core/widgets/app_shell.dart';
 import '../../../../core/widgets/error_banner.dart';
 import '../../data/models/farm_model.dart';
 import '../providers/farm_provider.dart';
+import '../widgets/farm_location_picker.dart';
 
 class FarmFormScreen extends StatefulWidget {
   const FarmFormScreen({super.key, this.existingFarm});
@@ -26,8 +29,10 @@ class _FarmFormScreenState extends State<FarmFormScreen> {
   late final TextEditingController _nameController;
   late final TextEditingController _regionController;
   late final TextEditingController _cropController;
-  late final TextEditingController _latController;
-  late final TextEditingController _lngController;
+  late double _latitude;
+  late double _longitude;
+  bool _locating = false;
+  String? _locationStatus;
   String? _stage;
 
   @override
@@ -37,12 +42,9 @@ class _FarmFormScreenState extends State<FarmFormScreen> {
     _nameController = TextEditingController(text: farm?.farmName ?? '');
     _regionController = TextEditingController(text: farm?.displayRegion ?? '');
     _cropController = TextEditingController(text: farm?.displayCrop ?? '');
-    _latController = TextEditingController(
-      text: farm != null ? farm.latitude.toString() : '19.9975',
-    );
-    _lngController = TextEditingController(
-      text: farm != null ? farm.longitude.toString() : '73.7898',
-    );
+    // Default to Addis Ababa, Ethiopia when adding a new farm
+    _latitude = farm?.latitude ?? 9.0300;
+    _longitude = farm?.longitude ?? 38.7400;
     _stage = farm?.plantingStage ?? 'vegetative';
   }
 
@@ -51,16 +53,66 @@ class _FarmFormScreenState extends State<FarmFormScreen> {
     _nameController.dispose();
     _regionController.dispose();
     _cropController.dispose();
-    _latController.dispose();
-    _lngController.dispose();
     super.dispose();
+  }
+
+  Future<void> _useCurrentLocation() async {
+    setState(() {
+      _locating = true;
+      _locationStatus = null;
+    });
+    try {
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) {
+        setState(() => _locationStatus = 'Turn on GPS / Location services, or pick on the map.');
+        return;
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        setState(() => _locationStatus = 'Location permission denied. Use "Pick on Map" instead.');
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
+      setState(() {
+        _latitude = pos.latitude;
+        _longitude = pos.longitude;
+        _locationStatus = 'Current GPS location captured.';
+      });
+    } catch (_) {
+      setState(() => _locationStatus = 'Could not detect GPS location. Try "Pick on Map".');
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
+  Future<void> _pickOnMap() async {
+    final chosen = await FarmLocationPickerSheet.show(
+      context,
+      initialCenter: LatLng(_latitude, _longitude),
+    );
+    if (chosen != null && mounted) {
+      setState(() {
+        _latitude = chosen.latitude;
+        _longitude = chosen.longitude;
+        _locationStatus = 'Location updated from map.';
+      });
+    }
   }
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final lat = double.parse(_latController.text.trim());
-    final lng = double.parse(_lngController.text.trim());
+    final lat = _latitude;
+    final lng = _longitude;
     final farmProvider = context.read<FarmProvider>();
 
     if (widget.isEditing) {
@@ -243,56 +295,84 @@ class _FarmFormScreenState extends State<FarmFormScreen> {
                       onChanged: (value) => setState(() => _stage = value),
                     ),
                     const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    _FieldLabel('Farm location'),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.background,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              _FieldLabel('Latitude'),
-                              TextFormField(
-                                controller: _latController,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                  signed: true,
+                              const Icon(
+                                Icons.location_on_outlined,
+                                size: 18,
+                                color: AppColors.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Pinned at ${_latitude.toStringAsFixed(4)}° N, ${_longitude.toStringAsFixed(4)}° E',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.ink,
+                                  ),
                                 ),
-                                validator: (v) {
-                                  final n = double.tryParse(v?.trim() ?? '');
-                                  if (n == null || n < -90 || n > 90) {
-                                    return '-90 to 90';
-                                  }
-                                  return null;
-                                },
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          if (_locationStatus != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              _locationStatus!,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          Row(
                             children: [
-                              _FieldLabel('Longitude'),
-                              TextFormField(
-                                controller: _lngController,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                  signed: true,
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _locating ? null : _useCurrentLocation,
+                                  icon: _locating
+                                      ? const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.my_location_rounded,
+                                          size: 16,
+                                        ),
+                                  label: const Text('My location'),
                                 ),
-                                validator: (v) {
-                                  final n = double.tryParse(v?.trim() ?? '');
-                                  if (n == null || n < -180 || n > 180) {
-                                    return '-180 to 180';
-                                  }
-                                  return null;
-                                },
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _pickOnMap,
+                                  icon: const Icon(
+                                    Icons.map_outlined,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Pick on map'),
+                                ),
                               ),
                             ],
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 22),
                     SizedBox(

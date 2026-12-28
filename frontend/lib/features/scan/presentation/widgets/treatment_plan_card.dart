@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../data/models/treatment_plan_model.dart';
@@ -44,12 +45,36 @@ class TreatmentPlanCard extends StatelessWidget {
           ),
           if (plan.diagnosisSummary.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text(
-              plan.diagnosisSummary,
-              style: const TextStyle(
-                fontSize: 13,
-                height: 1.45,
-                color: AppColors.ink,
+            MarkdownBody(
+              data: plan.diagnosisSummary,
+              selectable: true,
+              styleSheet: MarkdownStyleSheet(
+                p: const TextStyle(
+                  fontSize: 13,
+                  height: 1.48,
+                  color: AppColors.ink,
+                ),
+                h3: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                  height: 1.4,
+                ),
+                h2: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                  height: 1.4,
+                ),
+                strong: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+                listBullet: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.primary,
+                ),
+                blockSpacing: 6,
               ),
             ),
           ],

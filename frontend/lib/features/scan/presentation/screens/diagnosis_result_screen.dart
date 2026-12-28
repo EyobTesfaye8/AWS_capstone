@@ -64,12 +64,43 @@ class DiagnosisResultScreen extends StatelessWidget {
     final effectiveNotes = (notes ?? result?.farmerNotes)?.trim();
     final hasNotes = effectiveNotes != null && effectiveNotes.isNotEmpty;
 
+    final bboxSpecs = result != null
+        ? result.boundingBoxes
+            .map(
+              (b) => BoundingBoxSpec(
+                bbox: b.bbox,
+                label: b.label,
+                confidence: b.confidence,
+              ),
+            )
+            .toList()
+        : const <BoundingBoxSpec>[];
+
+    final seenRefKeys = <String>{};
+    final uniqueCitations = (result?.citations ?? const []).where((c) {
+      final shortTitle = c.sourceTitle
+          .replaceAll(RegExp(r'\s+[—–-]\s+[^—–-]+,\s*p\.\s*\d+$'), '')
+          .trim();
+      final key = (shortTitle.isNotEmpty ? shortTitle : c.sourceTitle)
+          .toLowerCase();
+      if (key.isEmpty || seenRefKeys.contains(key)) return false;
+      seenRefKeys.add(key);
+      return true;
+    }).toList();
+
     final imageWidget = CropImagePreview(
       imagePath: effectivePath,
       imageBytes: effectiveBytes,
       height: 205,
       width: double.infinity,
       fit: BoxFit.cover,
+      fallbackBuilder: (_) => _imagePlaceholder(),
+    );
+
+    final fullResImageWidget = CropImagePreview(
+      imagePath: effectivePath,
+      imageBytes: effectiveBytes,
+      fit: BoxFit.contain,
       fallbackBuilder: (_) => _imagePlaceholder(),
     );
 
@@ -112,25 +143,65 @@ class DiagnosisResultScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: SizedBox(
-                      height: 205,
-                      width: double.infinity,
-                      child: result != null && result.boundingBoxes.isNotEmpty
-                          ? BoundingBoxOverlay(
-                              boxes: result.boundingBoxes
-                                  .map(
-                                    (b) => BoundingBoxSpec(
-                                      bbox: b.bbox,
-                                      label: b.label,
-                                      confidence: b.confidence,
-                                    ),
+                  GestureDetector(
+                    onTap: () => FullscreenImageViewer.show(
+                      context,
+                      image: fullResImageWidget,
+                      boxes: bboxSpecs,
+                      title: result?.cvLabel ?? 'Crop Scan Preview',
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: SizedBox(
+                        height: 205,
+                        width: double.infinity,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            bboxSpecs.isNotEmpty
+                                ? BoundingBoxOverlay(
+                                    boxes: bboxSpecs,
+                                    child: imageWidget,
                                   )
-                                  .toList(),
-                              child: imageWidget,
-                            )
-                          : imageWidget,
+                                : imageWidget,
+                            Positioned(
+                              right: 8,
+                              bottom: 8,
+                              child: IgnorePointer(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.6),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.zoom_in_rounded,
+                                        color: Colors.white,
+                                        size: 13,
+                                      ),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        'Tap to zoom',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -275,7 +346,7 @@ class DiagnosisResultScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
               ],
-              if (result.citations.isNotEmpty) ...[
+              if (uniqueCitations.isNotEmpty) ...[
                 const Text(
                   'Verified references',
                   style: TextStyle(
@@ -285,21 +356,30 @@ class DiagnosisResultScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                ...result.citations.map(
-                  (c) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: CitationCard(
-                      title: c.sourceTitle,
-                      url: c.sourceUrl,
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Reference URL: ${c.sourceUrl}'),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+                ...uniqueCitations.map(
+                  (c) {
+                    final displayTitle = c.sourceTitle
+                        .replaceAll(RegExp(r'\s+[—–-]\s+[^—–-]+,\s*p\.\s*\d+$'), '')
+                        .trim();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: CitationCard(
+                        title: displayTitle.isNotEmpty ? displayTitle : c.sourceTitle,
+                        url: c.sourceUrl,
+                        onTap: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                c.sourceUrl.isNotEmpty
+                                    ? '${c.sourceTitle}: ${c.sourceUrl}'
+                                    : c.sourceTitle,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 4),
               ],

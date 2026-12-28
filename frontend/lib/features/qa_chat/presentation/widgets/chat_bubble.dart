@@ -1,8 +1,29 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
+import '../../../scan/data/models/citation_model.dart';
 import '../../data/models/chat_message_model.dart';
+
+List<CitationModel> _dedupeCitations(List<CitationModel> raw) {
+  final seen = <String>{};
+  final result = <CitationModel>[];
+  for (final c in raw) {
+    final shortTitle = c.sourceTitle
+        .replaceAll(RegExp(r'\s+[—–-]\s+[^—–-]+,\s*p\.\s*\d+$'), '')
+        .trim();
+    final key = (shortTitle.isNotEmpty ? shortTitle : c.sourceTitle)
+        .toLowerCase();
+    if (key.isEmpty || seen.contains(key)) continue;
+    seen.add(key);
+    result.add(CitationModel(
+      sourceTitle: shortTitle.isNotEmpty ? shortTitle : c.sourceTitle,
+      sourceUrl: c.sourceUrl,
+    ));
+  }
+  return result;
+}
 
 class ChatBubble extends StatelessWidget {
   const ChatBubble({super.key, required this.message});
@@ -12,6 +33,7 @@ class ChatBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isUser = message.isUser;
+    final uniqueCitations = _dedupeCitations(message.citations);
     final bg = isUser
         ? AppColors.primary
         : (message.isRefusal ? AppColors.warningBg : AppColors.surface);
@@ -70,20 +92,47 @@ class ChatBubble extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
               ],
-              Text(
-                message.messageText,
-                style: TextStyle(
-                  color: fg,
-                  fontSize: 13.5,
-                  height: 1.4,
+              if (isUser)
+                Text(
+                  message.messageText,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 13.5,
+                    height: 1.4,
+                  ),
+                )
+              else
+                MarkdownBody(
+                  data: message.messageText,
+                  selectable: true,
+                  styleSheet: MarkdownStyleSheet(
+                    p: TextStyle(color: fg, fontSize: 13.5, height: 1.45),
+                    h3: TextStyle(
+                      color: fg,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      height: 1.4,
+                    ),
+                    h2: TextStyle(
+                      color: fg,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      height: 1.4,
+                    ),
+                    strong: TextStyle(
+                      color: fg,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    listBullet: TextStyle(color: fg, fontSize: 13.5),
+                    blockSpacing: 6,
+                  ),
                 ),
-              ),
-              if (message.citations.isNotEmpty) ...[
+              if (uniqueCitations.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
-                  children: message.citations.map((c) {
+                  children: uniqueCitations.map((c) {
                     return ActionChip(
                       visualDensity: VisualDensity.compact,
                       backgroundColor: AppColors.softGreen,

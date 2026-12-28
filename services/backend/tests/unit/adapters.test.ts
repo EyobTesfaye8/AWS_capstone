@@ -777,4 +777,76 @@ describe('rag-client.service', () => {
       refusal_reason: null,
     });
   });
+
+  it('deduplicates RAG citations that differ only by chunk/page suffix', async () => {
+    mockServicesState.rag.isConfigured = true;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          generated_answer: 'Use resistant cultivars.',
+          evidence_sufficient: true,
+          confidence: 0.99,
+          citations: [
+            '[Ethiopian Guidance] Gidi M. 2023 — Disease Yield Loss, p. 2',
+            '[Ethiopian Guidance] Gidi M. 2023 — Conclusions, p. 6',
+            'Maize Diseases — Rusts, p. 13',
+          ],
+          retrieved_chunks: [
+            { document_title: 'Gidi M.', source_url: null, page_number: 2 },
+            { document_title: 'Gidi M.', source_url: null, page_number: 6 },
+            { document_title: 'Maize Diseases', source_url: null, page_number: 13 },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const reply = await sendFollowUpChat({
+      scan_id: 'scan-2',
+      farm_id: 'farm-1',
+      scan_context: { ...sampleScanContext, crop_type: 'maize' },
+      cv_result: {
+        label: 'common rust',
+        category: 'fungal',
+        confidence: 0.9,
+        crop: 'maize',
+        bounding_boxes: [],
+      },
+      weather: sampleWeather,
+      treatment_plan: {},
+      citations: [],
+      history: [],
+      message: 'How do I prevent rust?',
+    });
+    expect(reply.citations).toEqual([
+      { source_title: '[Ethiopian Guidance] Gidi M. 2023', source_url: '' },
+      { source_title: 'Maize Diseases', source_url: '' },
+    ]);
+  });
+
+  it('handles greetings warmly without forcing a RAG disease report', async () => {
+    mockServicesState.rag.isConfigured = true;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const reply = await sendFollowUpChat({
+      scan_id: 'scan-3',
+      farm_id: 'farm-1',
+      scan_context: { ...sampleScanContext, crop_type: 'corn' },
+      cv_result: {
+        label: 'Corn_Common_Rust',
+        category: 'fungal',
+        confidence: 0.91,
+        crop: 'corn',
+        bounding_boxes: [],
+      },
+      weather: sampleWeather,
+      treatment_plan: {},
+      citations: [],
+      history: [],
+      message: 'hi',
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(reply.reply).toContain('Hello!');
+    expect(reply.reply).toContain('common rust');
+    expect(reply.citations).toEqual([]);
+  });
 });

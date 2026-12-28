@@ -195,13 +195,23 @@ export async function queryRagLlm(
 
   const citationsList = data.citations ?? [];
   const chunksList = data.retrieved_chunks ?? [];
-  const citations = citationsList
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-    .map((entry, idx) => ({
-      source_title: entry,
+  const seenCitations = new Set<string>();
+  const citations: Array<{ source_title: string; source_url: string }> = [];
+
+  for (let idx = 0; idx < citationsList.length; idx += 1) {
+    const rawEntry = citationsList[idx]?.trim();
+    if (!rawEntry) continue;
+    // Strip trailing chunk/page suffixes (e.g. " — Section, p. 2") when deduplicating titles
+    const shortTitle = rawEntry.replace(/\s+[—–-]\s+[^—–-]+,\s*p\.\s*\d+$/i, '').trim();
+    const displayTitle = shortTitle || rawEntry;
+    const dedupeKey = displayTitle.toLowerCase();
+    if (seenCitations.has(dedupeKey)) continue;
+    seenCitations.add(dedupeKey);
+    citations.push({
+      source_title: displayTitle,
       source_url: chunksList[idx]?.source_url?.trim() || '',
-    }));
+    });
+  }
 
   return {
     generated_answer: data.generated_answer.trim(),

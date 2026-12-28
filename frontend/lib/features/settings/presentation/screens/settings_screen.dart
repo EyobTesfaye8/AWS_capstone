@@ -7,14 +7,6 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/network/health_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/app_shell.dart';
-import '../../../admin/presentation/providers/admin_provider.dart';
-import '../../../analytics/presentation/providers/analytics_provider.dart';
-import '../../../auth/presentation/providers/auth_provider.dart';
-import '../../../farms/presentation/providers/farm_provider.dart';
-import '../../../history/presentation/providers/history_provider.dart';
-import '../../../knowledge_base/presentation/providers/knowledge_provider.dart';
-import '../../../qa_chat/presentation/providers/chat_provider.dart';
-import '../../../triage/presentation/providers/triage_provider.dart';
 import '../providers/settings_provider.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -22,7 +14,6 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final auth = context.watch<AuthProvider>();
     final settings = context.watch<SettingsProvider>();
 
     return Scaffold(
@@ -48,42 +39,8 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 18),
 
           _SectionCard(
-            title: 'Data & API connection',
+            title: 'API connection',
             children: [
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Demo / offline mode',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                ),
-                subtitle: const Text(
-                  'Use simulated workspace data without a running backend',
-                  style: TextStyle(fontSize: 12, color: AppColors.muted),
-                ),
-                value: auth.isDemoMode,
-                activeTrackColor: AppColors.primary,
-                onChanged: (value) async {
-                  await auth.setDemoMode(value);
-                  if (!context.mounted) return;
-                  context.read<FarmProvider>().resetForSessionChange();
-                  context.read<HistoryProvider>().resetForSessionChange();
-                  context.read<ChatProvider>().resetForSessionChange();
-                  context.read<AnalyticsProvider>().resetForSessionChange();
-                  context.read<TriageProvider>().resetForSessionChange();
-                  context.read<AdminProvider>().resetForSessionChange();
-                  context.read<KnowledgeProvider>().resetForSessionChange();
-                  if (auth.role.isFarmer) {
-                    await context.read<FarmProvider>().loadFarms(force: true);
-                    if (!context.mounted) return;
-                    await context.read<HistoryProvider>().loadScans(force: true);
-                  } else if (auth.role.canAccessRegionalAnalytics) {
-                    await context
-                        .read<AnalyticsProvider>()
-                        .loadRegionalAnalytics();
-                  }
-                },
-              ),
-              const Divider(height: 16),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text(

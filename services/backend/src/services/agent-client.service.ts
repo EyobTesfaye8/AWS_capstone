@@ -248,6 +248,33 @@ export async function sendFollowUpChat(
   const condition = normalizeConditionLabel(payload.cv_result.label) ?? payload.cv_result.label;
   const passages = payload.rag_result?.passages ?? [];
 
+  // Respond warmly to simple greetings without forcing a rigid disease-report template
+  const normalizedMsg = payload.message.trim().toLowerCase().replace(/[!.,?]+$/g, '');
+  const GREETINGS = new Set([
+    'hi',
+    'hello',
+    'hey',
+    'selam',
+    'good morning',
+    'good afternoon',
+    'good evening',
+    'hi there',
+    'hello there',
+    'thanks',
+    'thank you',
+  ]);
+  if (GREETINGS.has(normalizedMsg)) {
+    const isThanks = normalizedMsg.startsWith('thank');
+    return {
+      reply: isThanks
+        ? `You're welcome! Let me know if you have any other questions about **${condition}** on your **${crop}** crop.`
+        : `Hello! I'm ready to help with your **${crop}** scan (**${condition}**, ${Math.round(payload.cv_result.confidence * 100)}% model confidence). What would you like to know — symptoms, prevention, resistant varieties, or safe management?`,
+      citations: [],
+      refused: false,
+      refusal_reason: null,
+    };
+  }
+
   // Fold recent saved chat turns into the question so follow-ups keep multi-turn context.
   const recentHistory = payload.history.slice(-6);
   const formattedQuestion =
@@ -269,7 +296,7 @@ export async function sendFollowUpChat(
       const ragAnswer = await queryRagLlm(
         {
           question: [
-            `Crop: ${crop}. Suspected condition: ${condition} (${Math.round(payload.cv_result.confidence * 100)}% CV confidence).`,
+            `Helpful advisory context: ${crop} leaf scan flagged as ${condition} (${Math.round(payload.cv_result.confidence * 100)}% confidence).`,
             payload.scan_context.planting_stage
               ? `Growth stage: ${payload.scan_context.planting_stage}.`
               : '',

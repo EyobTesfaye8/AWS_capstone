@@ -13,7 +13,6 @@ import '../../features/qa_chat/presentation/providers/chat_provider.dart';
 import '../../features/triage/presentation/providers/triage_provider.dart';
 import '../constants/roles.dart';
 import '../theme/app_colors.dart';
-import 'app_drawer.dart';
 
 class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
   const AppTopBar({
@@ -61,12 +60,20 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
                     },
                   )
                 else
-                  Builder(
-                    builder: (scaffoldContext) => IconButton(
-                      icon: const Icon(Icons.menu_rounded, size: 23),
-                      color: AppColors.ink,
-                      tooltip: 'Open menu',
-                      onPressed: () => Scaffold.of(scaffoldContext).openDrawer(),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6, right: 6),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: AppColors.primary,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.eco_rounded,
+                        color: Colors.white,
+                        size: 18,
+                      ),
                     ),
                   ),
                 const SizedBox(width: 4),
@@ -139,6 +146,9 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
                       case 'profile':
                         context.push('/profile');
                         break;
+                      case 'guides':
+                        context.push('/knowledge-base');
+                        break;
                       case 'settings':
                         context.push('/settings');
                         break;
@@ -210,6 +220,16 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
                           Icon(Icons.person_outline_rounded, size: 18),
                           SizedBox(width: 10),
                           Text('Profile'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'guides',
+                      child: Row(
+                        children: [
+                          Icon(Icons.menu_book_outlined, size: 18),
+                          SizedBox(width: 10),
+                          Text('Extension Guides'),
                         ],
                       ),
                     ),
@@ -450,7 +470,6 @@ class AppShell extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppTopBar(title: title),
-      drawer: AppDrawer(activeRoute: _routeForIndex(index)),
       body: navigationShell,
       bottomNavigationBar: _FloatingNavBar(
         selectedIndex: index,
@@ -460,23 +479,6 @@ class AppShell extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  String _routeForIndex(int index) {
-    switch (index) {
-      case 0:
-        return '/home';
-      case 1:
-        return '/farms';
-      case 2:
-        return '/scan';
-      case 3:
-        return '/history';
-      case 4:
-        return '/insights';
-      default:
-        return '/home';
-    }
   }
 }
 

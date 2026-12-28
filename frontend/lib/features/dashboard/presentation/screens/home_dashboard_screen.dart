@@ -286,119 +286,36 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                         ),
                       ],
                     )
-                  : Column(
+                  : Row(
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _StatMiniCard(
-                                label: 'Farms',
-                                value: '${farms.length}',
-                                icon: Icons.warehouse_outlined,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _StatMiniCard(
-                                label: 'Scans',
-                                value: '${historyProvider.scans.length}',
-                                icon: Icons.document_scanner_outlined,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _StatMiniCard(
-                                label: 'In review',
-                                value:
-                                    '${historyProvider.scans.where((s) => s.isEscalated && !s.isResolved).length}',
-                                icon: Icons.pending_actions_outlined,
-                              ),
-                            ),
-                          ],
+                        Expanded(
+                          child: _StatMiniCard(
+                            label: 'Farms',
+                            value: '${farms.length}',
+                            icon: Icons.warehouse_outlined,
+                          ),
                         ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: () => context.go('/farms'),
-                                child: const Text('Manage farms'),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: FilledButton(
-                                onPressed: () => context.go('/scan'),
-                                child: const Text('New scan'),
-                              ),
-                            ),
-                          ],
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _StatMiniCard(
+                            label: 'Scans',
+                            value: '${historyProvider.scans.length}',
+                            icon: Icons.document_scanner_outlined,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _StatMiniCard(
+                            label: 'In review',
+                            value:
+                                '${historyProvider.scans.where((s) => s.isEscalated && !s.isResolved).length}',
+                            icon: Icons.pending_actions_outlined,
+                          ),
                         ),
                       ],
                     ),
             ),
           ],
-
-          const SizedBox(height: 24),
-          _SectionTitle(
-            title: 'Quick access',
-            subtitle: 'Explore tools',
-            onTap: () => context.push('/knowledge-base'),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _QuickActionCard(
-                  icon: Icons.camera_alt_outlined,
-                  title: 'Crop scan',
-                  subtitle: 'Assess crop health',
-                  onTap: () => context.go('/scan'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _QuickActionCard(
-                  icon: Icons.history_rounded,
-                  title: 'History',
-                  subtitle: 'Review activity',
-                  onTap: () => context.go('/history'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _QuickActionCard(
-                  icon: Icons.show_chart_rounded,
-                  title: role.canAccessRegionalAnalytics
-                      ? 'Analytics'
-                      : 'Insights',
-                  subtitle: role.canAccessRegionalAnalytics
-                      ? 'Regional trends'
-                      : 'Your crop stats',
-                  onTap: () => context.go('/insights'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _QuickActionCard(
-                  icon: role.canAccessTriage
-                      ? Icons.inbox_outlined
-                      : Icons.menu_book_outlined,
-                  title: role.canAccessTriage ? 'Triage queue' : 'Guides',
-                  subtitle: role.canAccessTriage
-                      ? 'Review escalations'
-                      : 'Extension library',
-                  onTap: () => context.push(
-                    role.canAccessTriage ? '/triage' : '/knowledge-base',
-                  ),
-                ),
-              ),
-            ],
-          ),
 
           const SizedBox(height: 24),
           _SectionTitle(
@@ -551,63 +468,6 @@ class _StatMiniCard extends StatelessWidget {
             style: const TextStyle(fontSize: 11, color: AppColors.muted),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _QuickActionCard extends StatelessWidget {
-  const _QuickActionCard({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.softGreen,
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: Icon(icon, color: AppColors.primary, size: 20),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 13.5,
-                color: AppColors.ink,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              style: const TextStyle(fontSize: 11, color: AppColors.muted),
-            ),
-          ],
-        ),
       ),
     );
   }
