@@ -229,7 +229,40 @@ export async function createScan(input: CreateScanServiceInput): Promise<ScanDto
       input.requestId,
     );
 
-    const gated = applySafetyGate(cvResult, agentResponse, env.CONFIDENCE_THRESHOLD);
+    // Enrich Agent v1 boilerplate with real grounded RAG LLM guidance when passages exist
+    let enrichedAgentResponse = agentResponse;
+    if (
+      ragPassages.length > 0 &&
+      topForRag.category !== 'healthy' &&
+      !agentResponse.needs_expert_escalation
+    ) {
+      const normalizedCrop = ragClient.normalizeCropForRag(cvResult.crop ?? farm.crop_type);
+      const normalizedDisease = ragClient.normalizeConditionLabel(topForRag.label);
+      try {
+        const ragSummary = await ragClient.queryRagLlm(
+          {
+            question: `Provide concise symptoms, prevention, and safe management advice for ${normalizedDisease ?? topForRag.label} on ${normalizedCrop ?? farm.crop_type} in Ethiopia.`,
+            crop: normalizedCrop,
+            disease: normalizedDisease,
+            top_k: 4,
+            prioritize_ethiopian: true,
+          },
+          input.requestId,
+        );
+        if (ragSummary.evidence_sufficient && ragSummary.generated_answer) {
+          enrichedAgentResponse = {
+            ...agentResponse,
+            diagnosis_summary: ragSummary.generated_answer,
+            citations:
+              ragSummary.citations.length > 0 ? ragSummary.citations : agentResponse.citations,
+          };
+        }
+      } catch (ragErr) {
+        logger.warn({ err: ragErr, requestId: input.requestId }, 'RAG diagnosis enrichment skipped');
+      }
+    }
+
+    const gated = applySafetyGate(cvResult, enrichedAgentResponse, env.CONFIDENCE_THRESHOLD);
 
     record = await scanRepository.createScan({
       id: scanId,

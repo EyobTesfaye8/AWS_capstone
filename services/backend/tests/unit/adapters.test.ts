@@ -68,6 +68,9 @@ import {
 } from '../../src/services/agent-client.service';
 import {
   ingestDocument,
+  normalizeConditionLabel,
+  normalizeCropForRag,
+  normalizeRagPassages,
   searchProtocols,
   updateDocument,
 } from '../../src/services/rag-client.service';
@@ -590,7 +593,6 @@ describe('agent-client.service', () => {
     ).toEqual([
       { source_title: 'FAO Guide', source_url: 'https://example.org/a' },
       { source_title: 'FAO Tomato Guide', source_url: 'https://example.org/fao' },
-      { source_title: 'FAO Tomato Guide', source_url: 'https://example.org/fao' },
     ]);
   });
 });
@@ -679,5 +681,100 @@ describe('rag-client.service', () => {
     expect(fileUpdateBody).toBeInstanceOf(FormData);
     expect(fileUpdateBody.get('file')).toBeInstanceOf(Blob);
     expect(fileUpdateBody.get('condition')).toBe('early_blight');
+  });
+
+  it('normalizes live FarmPrint /protocols passages, crop aliases, and CV labels', () => {
+    expect(normalizeCropForRag('corn')).toBe('maize');
+    expect(normalizeCropForRag('Tomato')).toBe('tomato');
+    expect(normalizeConditionLabel('Corn_Common_Rust')).toBe('common rust');
+    expect(normalizeConditionLabel('Tomato_Early_Blight')).toBe('early blight');
+    expect(normalizeConditionLabel('Early Blight')).toBe('Early Blight');
+
+    const mapped = normalizeRagPassages({
+      results: [
+        {
+          document_id: 'doc-maize-1',
+          page_number: 2,
+          passage: 'Common rust causes yellowing.',
+          source_title: 'Major Maize Diseases in Ethiopia',
+          source_url: null,
+          score: 0.9965,
+        },
+      ],
+    });
+    expect(mapped).toEqual([
+      {
+        chunk_id: 'doc-maize-1_p2_1',
+        text: 'Common rust causes yellowing.',
+        source_title: 'Major Maize Diseases in Ethiopia',
+        source_url: '',
+        relevance_score: 0.9965,
+      },
+    ]);
+  });
+
+  it('strips trailing hyphen and deduplicates agent sources', () => {
+    expect(
+      parseAgentSources([
+        'Gidi M. Maize Guide - ',
+        'Gidi M. Maize Guide - ',
+        'Maize Diseases - ',
+      ]),
+    ).toEqual([
+      { source_title: 'Gidi M. Maize Guide', source_url: '' },
+      { source_title: 'Maize Diseases', source_url: '' },
+    ]);
+  });
+
+  it('uses live RAG LLM endpoint (/api/v1/rag/query) for follow-up chat when RAG is configured', async () => {
+    mockServicesState.rag.isConfigured = true;
+    mockServicesState.agent.isConfigured = true;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          generated_answer: 'Plant resistant maize varieties and rotate crops.',
+          evidence_sufficient: true,
+          confidence: 0.99,
+          support_status: 'grounded',
+          citations: ['[Ethiopian Guidance] Gidi M. 2023, p. 6'],
+          retrieved_chunks: [{ document_title: 'Gidi M.', source_url: null, page_number: 6 }],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const reply = await sendFollowUpChat(
+      {
+        scan_id: 'scan-1',
+        farm_id: 'farm-1',
+        scan_context: { ...sampleScanContext, crop_type: 'corn' },
+        cv_result: {
+          label: 'Corn_Common_Rust',
+          category: 'fungal',
+          confidence: 0.92,
+          crop: 'corn',
+          bounding_boxes: [],
+        },
+        weather: sampleWeather,
+        treatment_plan: {},
+        citations: [],
+        history: [{ sender: 'user', message_text: 'Is this rust?' }],
+        message: 'Can I prevent it with resistant seeds?',
+      },
+      'req-chat-rag',
+    );
+
+    expect(fetchSpy.mock.calls[0][0]).toBe('http://rag.local:8002/api/v1/rag/query');
+    const sent = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    expect(sent.crop).toBe('maize');
+    expect(sent.disease).toBe('common rust');
+    expect(sent.question).toContain('Is this rust?');
+    expect(sent.question).toContain('Can I prevent it with resistant seeds?');
+    expect(reply).toEqual({
+      reply: 'Plant resistant maize varieties and rotate crops.',
+      citations: [{ source_title: '[Ethiopian Guidance] Gidi M. 2023, p. 6', source_url: '' }],
+      refused: false,
+      refusal_reason: null,
+    });
   });
 });

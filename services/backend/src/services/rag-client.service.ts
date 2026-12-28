@@ -12,12 +12,83 @@ export interface RagPassage {
   relevance_score: number;
 }
 
+export interface RagQueryResult {
+  generated_answer: string;
+  evidence_sufficient: boolean;
+  confidence: number | null;
+  citations: Array<{ source_title: string; source_url: string }>;
+  support_status: string | null;
+}
+
+const KNOWN_CROP_PREFIXES = new Set([
+  'apple',
+  'bean',
+  'coffee',
+  'corn',
+  'maize',
+  'pepper',
+  'potato',
+  'tomato',
+  'wheat',
+]);
+
+export function normalizeCropForRag(crop?: string | null): string | undefined {
+  if (!crop) return undefined;
+  const cleaned = crop.trim().toLowerCase();
+  if (!cleaned) return undefined;
+  return cleaned === 'corn' ? 'maize' : cleaned;
+}
+
+export function normalizeConditionLabel(label?: string | null): string | undefined {
+  if (!label) return undefined;
+  const trimmed = label.trim();
+  if (!trimmed) return undefined;
+  // Convert CV taxonomy labels like "Corn_Common_Rust" -> "common rust"
+  if (trimmed.includes('_')) {
+    const parts = trimmed.split('_').filter(Boolean);
+    if (parts.length >= 2 && KNOWN_CROP_PREFIXES.has(parts[0].toLowerCase())) {
+      return parts.slice(1).join(' ').toLowerCase();
+    }
+    return parts.join(' ').toLowerCase();
+  }
+  return trimmed;
+}
+
 const ragPassageSchema = z.object({
   chunk_id: z.string(),
   text: z.string(),
   source_title: z.string(),
   source_url: z.string(),
   relevance_score: z.number().finite().min(0).max(1),
+});
+
+// Member 2's live FarmPrint GET /protocols response shape
+const liveRagResultSchema = z.object({
+  document_id: z.string().optional(),
+  chunk_id: z.string().optional(),
+  page_number: z.number().int().nullable().optional(),
+  passage: z.string(),
+  source_title: z.string().nullable().optional(),
+  source_url: z.string().nullable().optional(),
+  score: z.number().finite(),
+});
+
+const ragQueryResponseSchema = z.object({
+  generated_answer: z.string(),
+  evidence_sufficient: z.boolean().optional().default(true),
+  confidence: z.number().finite().nullable().optional(),
+  support_status: z.string().nullable().optional(),
+  citations: z.array(z.string()).optional().default([]),
+  retrieved_chunks: z
+    .array(
+      z.object({
+        document_title: z.string().nullable().optional(),
+        source_url: z.string().nullable().optional(),
+        page_number: z.number().int().nullable().optional(),
+      }),
+    )
+    .optional()
+    .default([]),
 });
 
 export function normalizeRagPassages(raw: unknown): RagPassage[] {
@@ -30,10 +101,27 @@ export function normalizeRagPassages(raw: unknown): RagPassage[] {
       : [];
 
   const passages: RagPassage[] = [];
-  for (const item of candidates) {
-    const parsed = ragPassageSchema.safeParse(item);
-    if (parsed.success) {
-      passages.push(parsed.data);
+  for (let i = 0; i < candidates.length; i += 1) {
+    const item = candidates[i];
+    const canonical = ragPassageSchema.safeParse(item);
+    if (canonical.success) {
+      passages.push(canonical.data);
+      continue;
+    }
+
+    const live = liveRagResultSchema.safeParse(item);
+    if (live.success) {
+      const clampedScore = Math.max(0, Math.min(1, live.data.score));
+      const docId = live.data.document_id ?? `doc_${i + 1}`;
+      const pageSuffix =
+        typeof live.data.page_number === 'number' ? `_p${live.data.page_number}` : '';
+      passages.push({
+        chunk_id: live.data.chunk_id ?? `${docId}${pageSuffix}_${i + 1}`,
+        text: live.data.passage,
+        source_title: live.data.source_title?.trim() || docId,
+        source_url: live.data.source_url?.trim() || '',
+        relevance_score: clampedScore,
+      });
     }
   }
   return passages;
@@ -47,12 +135,81 @@ export async function tryRetrievePassagesForAgent(
     return [];
   }
   try {
-    const raw = await searchProtocols(params, requestId);
+    const normalizedCrop = normalizeCropForRag(params.crop);
+    const normalizedCondition = normalizeConditionLabel(params.condition);
+    const cleanedQuery = params.q
+      ?.replace(/\b([A-Za-z]+_[A-Za-z0-9_]+)\b/g, (token) => normalizeConditionLabel(token) ?? token)
+      .trim();
+
+    const raw = await searchProtocols(
+      {
+        ...params,
+        q: cleanedQuery,
+        crop: normalizedCrop,
+        condition: normalizedCondition,
+      },
+      requestId,
+    );
     return normalizeRagPassages(raw);
   } catch (err) {
     logger.warn({ err, requestId }, 'RAG lookup failed; passing empty passages to agent');
     return [];
   }
+}
+
+export async function queryRagLlm(
+  params: {
+    question: string;
+    crop?: string | null;
+    disease?: string | null;
+    top_k?: number;
+    prioritize_ethiopian?: boolean;
+  },
+  requestId?: string,
+): Promise<RagQueryResult> {
+  assertRagConfigured();
+
+  const normalizedCrop = normalizeCropForRag(params.crop);
+  const normalizedDisease = normalizeConditionLabel(params.disease);
+  const body = {
+    question: params.question.trim().slice(0, 1480),
+    crop: normalizedCrop ?? null,
+    disease: normalizedDisease ?? null,
+    top_k: params.top_k ?? 5,
+    include_images: false,
+    prioritize_ethiopian: params.prioritize_ethiopian ?? true,
+  };
+
+  const data = await fetchJsonValidated(
+    `${servicesConfig.rag.baseUrl}/api/v1/rag/query`,
+    ragQueryResponseSchema,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      timeoutMs: Math.max(servicesConfig.rag.timeoutMs, 30000),
+      serviceName: servicesConfig.rag.name,
+      requestId,
+    },
+  );
+
+  const citationsList = data.citations ?? [];
+  const chunksList = data.retrieved_chunks ?? [];
+  const citations = citationsList
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry, idx) => ({
+      source_title: entry,
+      source_url: chunksList[idx]?.source_url?.trim() || '',
+    }));
+
+  return {
+    generated_answer: data.generated_answer.trim(),
+    evidence_sufficient: data.evidence_sufficient ?? true,
+    confidence: data.confidence ?? null,
+    citations,
+    support_status: data.support_status ?? null,
+  };
 }
 
 export interface ProtocolSearchParams {

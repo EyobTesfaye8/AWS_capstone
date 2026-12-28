@@ -9,7 +9,13 @@ import type {
 import type { WeatherSnapshot } from '../types/weather.types';
 import { ServiceUnavailableError } from '../utils/errors.util';
 import { fetchJsonValidated } from '../utils/http-client.util';
-import type { RagPassage } from './rag-client.service';
+import { logger } from '../utils/logger.util';
+import {
+  normalizeConditionLabel,
+  normalizeCropForRag,
+  queryRagLlm,
+  type RagPassage,
+} from './rag-client.service';
 
 export interface AgentScanContext {
   farm_region: string;
@@ -87,42 +93,53 @@ function toAgentWeather(weather: WeatherSnapshot): AgentWeatherContext {
 }
 
 export function parseAgentSources(sources: string[], ragPassages: RagPassage[] = []): Citation[] {
-  return sources
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-    .map((entry) => {
-      // Live agent formats citations as "<source_title> - <source_url>"
-      const sepIdx = entry.lastIndexOf(' - http');
-      if (sepIdx > 0) {
-        return {
-          source_title: entry.slice(0, sepIdx).trim(),
-          source_url: entry.slice(sepIdx + 3).trim(),
-        };
-      }
+  const seen = new Set<string>();
+  const parsed: Citation[] = [];
 
-      if (/^https?:\/\//i.test(entry)) {
-        const matched = ragPassages.find((p) => p.source_url === entry);
-        return {
-          source_title: matched?.source_title ?? entry,
-          source_url: entry,
-        };
-      }
+  for (const rawEntry of sources) {
+    const entry = rawEntry.trim();
+    if (!entry) continue;
 
-      const matched = ragPassages.find(
-        (p) => p.source_title.toLowerCase() === entry.toLowerCase() || p.chunk_id === entry,
-      );
-      if (matched) {
-        return {
-          source_title: matched.source_title,
-          source_url: matched.source_url,
-        };
-      }
-
-      return {
-        source_title: entry,
-        source_url: '',
+    let item: Citation;
+    // Live agent formats citations as "<source_title> - <source_url>" (sometimes empty URL -> trailing " -")
+    const sepIdx = entry.lastIndexOf(' - http');
+    if (sepIdx > 0) {
+      item = {
+        source_title: entry.slice(0, sepIdx).trim(),
+        source_url: entry.slice(sepIdx + 3).trim(),
       };
-    });
+    } else if (/^https?:\/\//i.test(entry)) {
+      const matched = ragPassages.find((p) => p.source_url === entry);
+      item = {
+        source_title: matched?.source_title ?? entry,
+        source_url: entry,
+      };
+    } else {
+      const cleanedTitle = entry.replace(/\s*-\s*$/, '').trim();
+      if (!cleanedTitle) continue;
+      const matched = ragPassages.find(
+        (p) =>
+          p.source_title.toLowerCase() === cleanedTitle.toLowerCase() ||
+          p.chunk_id === cleanedTitle,
+      );
+      item = matched
+        ? {
+            source_title: matched.source_title,
+            source_url: matched.source_url,
+          }
+        : {
+            source_title: cleanedTitle,
+            source_url: '',
+          };
+    }
+
+    const dedupeKey = `${item.source_title.toLowerCase()}|${item.source_url.toLowerCase()}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    parsed.push(item);
+  }
+
+  return parsed;
 }
 
 async function callAgentAssess(
@@ -157,7 +174,8 @@ export async function generateDiagnosis(
   },
   requestId?: string,
 ): Promise<AgentDiagnosisResponse> {
-  const crop = payload.cv_result.crop ?? payload.scan_context.crop_type;
+  const rawCrop = payload.cv_result.crop ?? payload.scan_context.crop_type;
+  const crop = normalizeCropForRag(rawCrop) ?? rawCrop;
   const passages = payload.rag_result?.passages ?? [];
 
   const raw = await callAgentAssess(
@@ -171,7 +189,7 @@ export async function generateDiagnosis(
         quality_issue: payload.cv_result.quality_issue,
         crop,
         predictions: payload.cv_result.predictions.map((prediction) => ({
-          label: prediction.label,
+          label: normalizeConditionLabel(prediction.label) ?? prediction.label,
           category: prediction.category,
           confidence: prediction.confidence,
           bbox: prediction.bbox.map((coord) => Math.round(coord)),
@@ -225,40 +243,77 @@ export async function sendFollowUpChat(
   },
   requestId?: string,
 ): Promise<AgentChatResponse> {
-  const crop = payload.cv_result.crop ?? payload.scan_context.crop_type;
+  const rawCrop = payload.cv_result.crop ?? payload.scan_context.crop_type;
+  const crop = normalizeCropForRag(rawCrop) ?? rawCrop;
+  const condition = normalizeConditionLabel(payload.cv_result.label) ?? payload.cv_result.label;
   const passages = payload.rag_result?.passages ?? [];
 
-  const predictions =
-    payload.cv_result.bounding_boxes.length > 0
-      ? payload.cv_result.bounding_boxes.map((prediction) => ({
-          label: prediction.label,
-          category: prediction.category,
-          confidence: prediction.confidence,
-          bbox: prediction.bbox.map((coord) => Math.round(coord)),
-        }))
-      : [
-          {
-            label: payload.cv_result.label,
-            category: payload.cv_result.category,
-            confidence: payload.cv_result.confidence,
-            bbox: [0, 0, 0, 0],
-          },
-        ];
-
-  // Fold recent saved chat turns into user_question so the live /agent/assess endpoint
-  // responds with multi-turn ChatGPT-style conversational memory.
+  // Fold recent saved chat turns into the question so follow-ups keep multi-turn context.
   const recentHistory = payload.history.slice(-6);
   const formattedQuestion =
     recentHistory.length > 0
       ? [
           'Previous conversation for this scan:',
           ...recentHistory.map(
-            (m) => `${m.sender === 'user' ? 'Farmer' : 'Advisor'}: ${m.message_text.slice(0, 400)}`,
+            (m) => `${m.sender === 'user' ? 'Farmer' : 'Advisor'}: ${m.message_text.slice(0, 260)}`,
           ),
           '',
           `Follow-up question from farmer: ${payload.message}`,
         ].join('\n')
       : payload.message;
+
+  // Prefer the live RAG LLM endpoint (/api/v1/rag/query) for interactive Q&A because
+  // Agent v1.0.0 /agent/assess currently returns a fixed template instead of answering questions.
+  if (servicesConfig.rag.isConfigured) {
+    try {
+      const ragAnswer = await queryRagLlm(
+        {
+          question: [
+            `Crop: ${crop}. Suspected condition: ${condition} (${Math.round(payload.cv_result.confidence * 100)}% CV confidence).`,
+            payload.scan_context.planting_stage
+              ? `Growth stage: ${payload.scan_context.planting_stage}.`
+              : '',
+            formattedQuestion,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          crop,
+          disease: condition,
+          top_k: 5,
+          prioritize_ethiopian: true,
+        },
+        requestId,
+      );
+
+      if (ragAnswer.generated_answer) {
+        return {
+          reply: ragAnswer.generated_answer,
+          citations: ragAnswer.citations,
+          refused: false,
+          refusal_reason: null,
+        };
+      }
+    } catch (err) {
+      logger.warn({ err, requestId }, 'RAG LLM follow-up failed; falling back to agent /agent/assess');
+    }
+  }
+
+  const predictions =
+    payload.cv_result.bounding_boxes.length > 0
+      ? payload.cv_result.bounding_boxes.map((prediction) => ({
+          label: normalizeConditionLabel(prediction.label) ?? prediction.label,
+          category: prediction.category,
+          confidence: prediction.confidence,
+          bbox: prediction.bbox.map((coord) => Math.round(coord)),
+        }))
+      : [
+          {
+            label: condition,
+            category: payload.cv_result.category,
+            confidence: payload.cv_result.confidence,
+            bbox: [0, 0, 0, 0],
+          },
+        ];
 
   const raw = await callAgentAssess(
     {
