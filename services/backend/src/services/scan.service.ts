@@ -20,6 +20,7 @@ import { logger } from '../utils/logger.util';
 import { toPaginationMeta, type PaginationMeta } from '../validators/common.validator';
 import type { ListScansQuery } from '../validators/scan.validator';
 import * as agentClient from './agent-client.service';
+import * as awsAiService from './aws-ai.service';
 import * as cvClient from './cv-client.service';
 import * as farmService from './farm.service';
 import * as ragClient from './rag-client.service';
@@ -250,6 +251,25 @@ export async function createScan(input: CreateScanServiceInput): Promise<ScanDto
   } catch (err) {
     await storageService.deleteObjectBestEffort(imageKey);
     throw err;
+  }
+
+  // Best-effort Amazon SNS alert when low confidence or missing evidence triggers agronomist review
+  if (record.needs_expert_escalation) {
+    void awsAiService.publishAlertBestEffort({
+      subject: `[Agri-AI] Escalated scan in ${farm.region}: ${record.cv_label}`,
+      message: [
+        `A crop scan requires agronomist review.`,
+        `Scan ID: ${record.id}`,
+        `Region: ${farm.region}`,
+        `Crop: ${record.detected_crop ?? farm.crop_type}`,
+        `Top Prediction: ${record.cv_label} (${Math.round(record.confidence * 100)}%)`,
+        `Notes: ${normalizedNotes ?? 'None'}`,
+      ].join('\n'),
+      attributes: {
+        alert_type: 'scan_escalation',
+        region: farm.region,
+      },
+    });
   }
 
   return toScanDto({

@@ -245,6 +245,21 @@ export async function sendFollowUpChat(
           },
         ];
 
+  // Fold recent saved chat turns into user_question so the live /agent/assess endpoint
+  // responds with multi-turn ChatGPT-style conversational memory.
+  const recentHistory = payload.history.slice(-6);
+  const formattedQuestion =
+    recentHistory.length > 0
+      ? [
+          'Previous conversation for this scan:',
+          ...recentHistory.map(
+            (m) => `${m.sender === 'user' ? 'Farmer' : 'Advisor'}: ${m.message_text.slice(0, 400)}`,
+          ),
+          '',
+          `Follow-up question from farmer: ${payload.message}`,
+        ].join('\n')
+      : payload.message;
+
   const raw = await callAgentAssess(
     {
       scan_id: payload.scan_id,
@@ -259,7 +274,7 @@ export async function sendFollowUpChat(
       },
       rag_result: { passages },
       weather: toAgentWeather(payload.weather),
-      user_question: payload.message,
+      user_question: formattedQuestion,
     },
     requestId,
   );

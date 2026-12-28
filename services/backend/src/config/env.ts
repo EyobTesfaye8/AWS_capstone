@@ -34,6 +34,9 @@ const rawEnvSchema = z.object({
   S3_FORCE_PATH_STYLE: booleanFromEnv.default(false),
   S3_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(604800).default(900),
 
+  // Optional Amazon SNS Topic ARN for proactive risk alerts & escalated scans
+  SNS_ALERTS_TOPIC_ARN: z.string().default(''),
+
   // Cloudflare R2 (canonical R2_* names, plus unprefixed aliases for local .env compatibility)
   R2_REGION: z.string().default('auto'),
   R2_ACCESS_KEY_ID: z.string().default(''),
@@ -103,6 +106,7 @@ export interface AppEnv {
   S3_ENDPOINT: string;
   S3_FORCE_PATH_STYLE: boolean;
   S3_SIGNED_URL_TTL_SECONDS: number;
+  SNS_ALERTS_TOPIC_ARN: string;
 
   R2_REGION: string;
   R2_ACCESS_KEY_ID: string;
@@ -377,6 +381,7 @@ export function parseEnv(source: NodeJS.ProcessEnv): AppEnv {
     S3_ENDPOINT,
     S3_FORCE_PATH_STYLE: raw.S3_FORCE_PATH_STYLE,
     S3_SIGNED_URL_TTL_SECONDS: raw.S3_SIGNED_URL_TTL_SECONDS,
+    SNS_ALERTS_TOPIC_ARN: raw.SNS_ALERTS_TOPIC_ARN.trim(),
 
     R2_REGION,
     R2_ACCESS_KEY_ID,

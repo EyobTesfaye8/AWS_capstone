@@ -9,9 +9,11 @@ import { DashboardPage } from './pages/DashboardPage';
 import { DocumentDetailPage } from './pages/DocumentDetailPage';
 import { DocumentLibraryPage } from './pages/DocumentLibraryPage';
 import { LoginPage } from './pages/LoginPage';
+import { OutbreakAnalyticsPage } from './pages/OutbreakAnalyticsPage';
 import { ProcessingPipelinePage } from './pages/ProcessingPipelinePage';
 import { RagTestingPage } from './pages/RagTestingPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { TriagePage } from './pages/TriagePage';
 import { UploadDocumentsPage } from './pages/UploadDocumentsPage';
 import { VectorDatabasePage } from './pages/VectorDatabasePage';
 
@@ -38,6 +40,8 @@ export function App() {
                 <Route path="/pipeline" element={<ProcessingPipelinePage />} />
                 <Route path="/vector-db" element={<VectorDatabasePage />} />
                 <Route path="/rag-testing" element={<RagTestingPage />} />
+                <Route path="/triage" element={<TriagePage />} />
+                <Route path="/outbreaks" element={<OutbreakAnalyticsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />

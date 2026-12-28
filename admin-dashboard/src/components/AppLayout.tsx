@@ -1,7 +1,9 @@
 import {
   Activity,
+  BarChart3,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Database,
   FileUp,
   FlaskConical,
@@ -27,6 +29,8 @@ const NAV_ITEMS = [
   { to: '/pipeline', label: 'Processing Pipeline', icon: Activity },
   { to: '/vector-db', label: 'Vector Database', icon: Database },
   { to: '/rag-testing', label: 'RAG Testing', icon: FlaskConical },
+  { to: '/triage', label: 'Specialist Triage', icon: ClipboardCheck },
+  { to: '/outbreaks', label: 'Outbreak Analytics', icon: BarChart3 },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -58,6 +62,14 @@ const ROUTE_TITLES: Record<string, { title: string; subtitle: string }> = {
   '/rag-testing': {
     title: 'RAG Testing Interface',
     subtitle: 'Test text and image-based retrieval with separated evidence and generated answers',
+  },
+  '/triage': {
+    title: 'Agronomist Specialist Triage',
+    subtitle: 'Review escalated low-confidence crop scans, confirm or correct diagnoses, and resolve cases',
+  },
+  '/outbreaks': {
+    title: 'Outbreak Analytics & Risk Alerts',
+    subtitle: 'Regional disease frequency, humidity/rain outbreak alerts, and pathogen spike monitoring',
   },
   '/settings': {
     title: 'Settings & API Integration',

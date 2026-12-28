@@ -561,7 +561,8 @@ describe('agent-client.service', () => {
     );
 
     const sentChatBody = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body));
-    expect(sentChatBody.user_question).toBe('When should I spray?');
+    expect(sentChatBody.user_question).toContain('Farmer: Hi');
+    expect(sentChatBody.user_question).toContain('Follow-up question from farmer: When should I spray?');
     expect(chat).toEqual({
       reply:
         'Consult an agricultural expert before spraying.\n\nDisease prediction confidence is too low.',

@@ -108,32 +108,34 @@ class AppDrawer extends StatelessWidget {
                     selected: activeRoute == '/farms',
                     onTap: () => _go(context, '/farms'),
                   ),
-                  const SizedBox(height: 16),
-                  const _DrawerSectionLabel('INTELLIGENCE'),
-                  _DrawerTile(
-                    icon: Icons.inbox_outlined,
-                    label: 'Expert Triage',
-                    badge: triageBadge,
-                    selected: activeRoute == '/triage',
-                    onTap: () => _push(context, '/triage'),
-                  ),
-                  _DrawerTile(
-                    icon: Icons.show_chart_rounded,
-                    label: role.canAccessRegionalAnalytics
-                        ? 'Outbreak Analytics'
-                        : 'Crop Insights',
-                    selected: activeRoute == '/insights',
-                    onTap: () => _go(context, '/insights'),
-                  ),
-                  _DrawerTile(
-                    icon: Icons.menu_book_outlined,
-                    label: 'Knowledge Base',
-                    selected: activeRoute == '/knowledge-base',
-                    onTap: () => _push(context, '/knowledge-base'),
-                  ),
+                  if (role.canAccessTriage || role.canAccessRegionalAnalytics) ...[
+                    const SizedBox(height: 16),
+                    const _DrawerSectionLabel('SPECIALIST (WEB PREFERRED)'),
+                    if (role.canAccessTriage)
+                      _DrawerTile(
+                        icon: Icons.inbox_outlined,
+                        label: 'Expert Triage',
+                        badge: triageBadge,
+                        selected: activeRoute == '/triage',
+                        onTap: () => _push(context, '/triage'),
+                      ),
+                    if (role.canAccessRegionalAnalytics)
+                      _DrawerTile(
+                        icon: Icons.show_chart_rounded,
+                        label: 'Outbreak Analytics',
+                        selected: activeRoute == '/insights',
+                        onTap: () => _go(context, '/insights'),
+                      ),
+                  ],
                   if (role.canAccessAdmin) ...[
                     const SizedBox(height: 16),
                     const _DrawerSectionLabel('ADMINISTRATION'),
+                    _DrawerTile(
+                      icon: Icons.menu_book_outlined,
+                      label: 'Knowledge Base',
+                      selected: activeRoute == '/knowledge-base',
+                      onTap: () => _push(context, '/knowledge-base'),
+                    ),
                     _DrawerTile(
                       icon: Icons.admin_panel_settings_outlined,
                       label: 'Admin Dashboard',
