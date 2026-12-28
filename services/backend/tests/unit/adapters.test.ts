@@ -16,6 +16,7 @@ const { mockS3Send, mockGetSignedUrl, mockS3State, mockServicesState } = vi.hois
     cv: {
       name: 'cv-service',
       baseUrl: 'http://cv.local:8001',
+      apiKey: '',
       timeoutMs: 1000,
       isConfigured: false,
     },
@@ -28,6 +29,7 @@ const { mockS3Send, mockGetSignedUrl, mockS3State, mockServicesState } = vi.hois
     rag: {
       name: 'rag-service',
       baseUrl: 'http://rag.local:8002',
+      apiKey: '',
       timeoutMs: 1000,
       ingestTimeoutMs: 2000,
       isConfigured: false,
@@ -60,9 +62,14 @@ import {
 } from '../../src/services/storage.service';
 import { fetchWeatherSnapshot } from '../../src/services/weather.service';
 import { predictCropImage } from '../../src/services/cv-client.service';
-import { generateDiagnosis, sendFollowUpChat } from '../../src/services/agent-client.service';
+import {
+  generateDiagnosis,
+  parseAgentSources,
+  sendFollowUpChat,
+} from '../../src/services/agent-client.service';
 import {
   ingestDocument,
+  normalizeRagPassages,
   searchProtocols,
   updateDocument,
 } from '../../src/services/rag-client.service';
@@ -91,8 +98,10 @@ beforeEach(() => {
   mockS3State.isConfigured = false;
   mockS3State.bucket = 'testing';
   mockServicesState.cv.isConfigured = false;
+  mockServicesState.cv.apiKey = '';
   mockServicesState.agent.isConfigured = false;
   mockServicesState.rag.isConfigured = false;
+  mockServicesState.rag.apiKey = '';
   mockS3Send.mockReset();
   mockGetSignedUrl.mockReset();
 });
@@ -252,6 +261,16 @@ describe('cv-client.service', () => {
           quality_passed: true,
           quality_issue: null,
           crop: 'tomato',
+          severity_pct: 24.5,
+          needs_expert_escalation: false,
+          model_mode: 'two_stage_onnx_fp32',
+          metrics: {
+            width: 640,
+            height: 480,
+            blur_laplacian: 145.2,
+            mean_brightness: 120.4,
+            file_size_bytes: 54321,
+          },
           predictions: [
             {
               label: 'Nitrogen deficiency',
@@ -275,19 +294,66 @@ describe('cv-client.service', () => {
       buffer: Buffer.from('fake-image'),
       filename: 'leaf.jpg',
       mimeType: 'image/jpeg',
+      cropHint: 'tomato',
       requestId: 'req-cv-1',
     });
 
     expect(result.predictions[0].category).toBe('nutrient_deficiency');
     expect(result.predictions[1].category).toBe('fungal');
+    expect(result.severity_pct).toBe(24.5);
+    expect(result.needs_expert_escalation).toBe(false);
+    expect(result.model_mode).toBe('two_stage_onnx_fp32');
+    expect(result.metrics).toEqual({
+      width: 640,
+      height: 480,
+      blur_laplacian: 145.2,
+      mean_brightness: 120.4,
+      file_size_bytes: 54321,
+    });
 
     const [url, init] = fetchSpy.mock.calls[0];
     expect(url).toBe('http://cv.local:8001/predict');
     expect(init?.method).toBe('POST');
     expect(init?.headers).toMatchObject({ 'X-Request-Id': 'req-cv-1' });
     expect(init?.body).toBeInstanceOf(FormData);
-    const uploaded = (init?.body as FormData).get('image');
-    expect(uploaded).toBeInstanceOf(Blob);
+    const form = init?.body as FormData;
+    expect(form.get('image')).toBeInstanceOf(Blob);
+    expect(form.get('crop_hint')).toBe('tomato');
+    expect(form.get('confidence_threshold')).toBeNull();
+    expect((init?.headers as Record<string, string>)['X-API-Key']).toBeUndefined();
+  });
+
+  it('sends X-API-Key header when CV_API_KEY is configured', async () => {
+    mockServicesState.cv.isConfigured = true;
+    mockServicesState.cv.apiKey = 'secret-cv-key';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          quality_passed: true,
+          quality_issue: null,
+          crop: 'coffee',
+          predictions: [
+            {
+              label: 'Coffee Leaf Rust',
+              category: 'fungal',
+              confidence: 0.91,
+              bbox: [10, 15, 200, 220],
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await predictCropImage({
+      buffer: Buffer.from('fake-image'),
+      filename: 'coffee.jpg',
+      mimeType: 'image/jpeg',
+      cropHint: 'coffee',
+    });
+
+    const [, init] = fetchSpy.mock.calls[0];
+    expect(init?.headers).toMatchObject({ 'X-API-Key': 'secret-cv-key' });
   });
 
   it('throws 502 BadGatewayError on invalid category or out-of-range confidence', async () => {
@@ -352,6 +418,8 @@ describe('agent-client.service', () => {
   it('throws 503 UPSTREAM_NOT_CONFIGURED when unconfigured', async () => {
     await expect(
       generateDiagnosis({
+        scan_id: 'scan-1',
+        farm_id: 'farm-1',
         scan_context: sampleScanContext,
         cv_result: {
           quality_passed: true,
@@ -366,6 +434,8 @@ describe('agent-client.service', () => {
 
     await expect(
       sendFollowUpChat({
+        scan_id: 'scan-1',
+        farm_id: 'farm-1',
         scan_context: sampleScanContext,
         cv_result: {
           label: 'Early blight',
@@ -386,16 +456,22 @@ describe('agent-client.service', () => {
     });
   });
 
-  it('applies optional field defaults for diagnose and chat responses', async () => {
+  it('calls POST /agent/assess and maps live AgentInput/AgentOutput for diagnose and chat', async () => {
     mockServicesState.agent.isConfigured = true;
-    vi.spyOn(globalThis, 'fetch')
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            diagnosis_summary: 'Early blight detected.',
-            needs_expert_escalation: false,
-            treatment_steps: ['Remove affected leaves'],
-            citations: [{ source_title: 'Extension Guide', source_url: 'https://example.org/g' }],
+            scan_id: 'scan-1',
+            status: 'preliminary',
+            diagnosis: 'Early blight',
+            confidence: 0.89,
+            explanation: 'Early blight detected.',
+            recommendations: ['Remove affected leaves'],
+            sources: ['Extension Guide - https://example.org/g'],
+            warning: 'Verify with an agronomist.',
+            needs_expert_review: false,
           }),
           { status: 200 },
         ),
@@ -403,7 +479,15 @@ describe('agent-client.service', () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            reply: 'Avoid spraying right before rain.',
+            scan_id: 'scan-1',
+            status: 'review',
+            diagnosis: null,
+            confidence: null,
+            explanation: 'Consult an agricultural expert before spraying.',
+            recommendations: [],
+            sources: [],
+            warning: 'Disease prediction confidence is too low.',
+            needs_expert_review: true,
           }),
           { status: 200 },
         ),
@@ -411,18 +495,42 @@ describe('agent-client.service', () => {
 
     const diagnosis = await generateDiagnosis(
       {
+        scan_id: 'scan-1',
+        farm_id: 'farm-1',
         scan_context: sampleScanContext,
         cv_result: {
           quality_passed: true,
           quality_issue: null,
           crop: 'tomato',
-          predictions: [],
+          predictions: [
+            { label: 'Early Blight', category: 'fungal', confidence: 0.89, bbox: [10.4, 20.6, 30.2, 40.8] },
+          ],
         },
+        rag_result: { passages: [] },
         weather: sampleWeather,
         confidence_threshold: 0.7,
       },
       'req-agent-1',
     );
+
+    expect(fetchSpy.mock.calls[0][0]).toBe('http://agent.local:8003/agent/assess');
+    const sentDiagBody = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    expect(sentDiagBody).toMatchObject({
+      scan_id: 'scan-1',
+      farm_id: 'farm-1',
+      crop: 'tomato',
+      growth_stage: 'vegetative',
+      rag_result: { passages: [] },
+      user_question: null,
+      weather: {
+        temperature_c: 22.5,
+        humidity_percent: 70,
+        rainfall_probability: 40,
+        source: 'open-meteo',
+        observed_at: sampleWeather.fetched_at,
+      },
+    });
+    expect(sentDiagBody.cv_result.predictions[0].bbox).toEqual([10, 21, 30, 41]);
 
     expect(diagnosis).toEqual({
       diagnosis_summary: 'Early blight detected.',
@@ -430,12 +538,14 @@ describe('agent-client.service', () => {
       treatment_steps: ['Remove affected leaves'],
       dosage_and_timing: null,
       preventive_measures: [],
-      uncertainty_notice: null,
+      uncertainty_notice: 'Verify with an agronomist.',
       citations: [{ source_title: 'Extension Guide', source_url: 'https://example.org/g' }],
     });
 
     const chat = await sendFollowUpChat(
       {
+        scan_id: 'scan-1',
+        farm_id: 'farm-1',
         scan_context: sampleScanContext,
         cv_result: {
           label: 'Early blight',
@@ -453,12 +563,43 @@ describe('agent-client.service', () => {
       'req-agent-2',
     );
 
+    const sentChatBody = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body));
+    expect(sentChatBody.user_question).toBe('When should I spray?');
     expect(chat).toEqual({
-      reply: 'Avoid spraying right before rain.',
+      reply:
+        'Consult an agricultural expert before spraying.\n\nDisease prediction confidence is too low.',
       citations: [],
       refused: false,
       refusal_reason: null,
     });
+  });
+
+  it('parses agent source strings with title-url separator, bare URL, and passage match', () => {
+    const passages = [
+      {
+        chunk_id: 'doc_1',
+        text: 'Guide text',
+        source_title: 'FAO Tomato Guide',
+        source_url: 'https://example.org/fao',
+        relevance_score: 0.9,
+      },
+    ];
+    expect(
+      parseAgentSources(
+        [
+          'FAO Guide - https://example.org/a',
+          'https://example.org/fao',
+          'doc_1',
+          'EIAR Guide -',
+          'EIAR Guide -',
+        ],
+        passages,
+      ),
+    ).toEqual([
+      { source_title: 'FAO Guide', source_url: 'https://example.org/a' },
+      { source_title: 'FAO Tomato Guide', source_url: 'https://example.org/fao' },
+      { source_title: 'EIAR Guide', source_url: '' },
+    ]);
   });
 });
 
@@ -546,5 +687,46 @@ describe('rag-client.service', () => {
     expect(fileUpdateBody).toBeInstanceOf(FormData);
     expect(fileUpdateBody.get('file')).toBeInstanceOf(Blob);
     expect(fileUpdateBody.get('condition')).toBe('early_blight');
+  });
+
+  it('sends X-API-Key on ingest/update when RAG_API_KEY is configured and normalizes compat /protocols results', async () => {
+    mockServicesState.rag.isConfigured = true;
+    mockServicesState.rag.apiKey = 'rag-admin-secret';
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ document_id: 'd2' }), { status: 201 }));
+
+    await ingestDocument({
+      buffer: Buffer.from('pdf-data'),
+      filename: 'guide.pdf',
+      mimeType: 'application/pdf',
+      metadata: { source_title: 'EIAR Guide' },
+    });
+    expect(fetchSpy.mock.calls[0][1]?.headers).toMatchObject({
+      'X-API-Key': 'rag-admin-secret',
+    });
+
+    const normalized = normalizeRagPassages({
+      query: 'tomato early blight',
+      results: [
+        {
+          document_id: 'doc-tomato-c0477c30',
+          source_title: 'EIAR Guide',
+          source_url: null,
+          page_number: 1,
+          score: 0.9999,
+          passage: 'Concentric dark brown spots on older lower leaves.',
+        },
+      ],
+    });
+    expect(normalized).toEqual([
+      {
+        chunk_id: 'doc-tomato-c0477c30_p1_0',
+        text: 'Concentric dark brown spots on older lower leaves.',
+        source_title: 'EIAR Guide',
+        source_url: '',
+        relevance_score: 0.9999,
+      },
+    ]);
   });
 });

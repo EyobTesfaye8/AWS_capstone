@@ -7,6 +7,7 @@ import { NotFoundError } from '../utils/errors.util';
 import type { ListChatQuery } from '../validators/chat.validator';
 import { toPaginationMeta, type PaginationMeta } from '../validators/common.validator';
 import * as agentClient from './agent-client.service';
+import * as ragClient from './rag-client.service';
 
 export interface SendChatMessageResult {
   user_message: ChatMessageRecord;
@@ -49,13 +50,27 @@ export async function sendScanMessage(
     throw new NotFoundError('Scan not found', 'NOT_FOUND');
   }
 
-  const recentMessages = await chatMessageRepository.getRecentMessages(
-    scanId,
-    env.CHAT_HISTORY_LIMIT,
-  );
+  const [recentMessages, ragPassages] = await Promise.all([
+    chatMessageRepository.getRecentMessages(scanId, env.CHAT_HISTORY_LIMIT),
+    ragClient.tryRetrievePassagesForAgent(
+      {
+        q: `${context.scan.detected_crop ?? context.farm.crop_type} ${context.scan.cv_label} ${message}`.slice(
+          0,
+          300,
+        ),
+        crop: context.scan.detected_crop ?? context.farm.crop_type,
+        condition: context.scan.cv_label,
+        growth_stage: context.farm.planting_stage ?? undefined,
+        top_k: 5,
+      },
+      requestId,
+    ),
+  ]);
 
   const agentResponse = await agentClient.sendFollowUpChat(
     {
+      scan_id: context.scan.id,
+      farm_id: context.scan.farm_id,
       scan_context: {
         farm_region: context.farm.region,
         crop_type: context.farm.crop_type,
@@ -69,6 +84,7 @@ export async function sendScanMessage(
         crop: context.scan.detected_crop,
         bounding_boxes: context.scan.bounding_boxes_json,
       },
+      rag_result: { passages: ragPassages },
       weather: context.scan.weather_json,
       treatment_plan: context.scan.treatment_plan_json,
       citations: context.scan.citations_json,

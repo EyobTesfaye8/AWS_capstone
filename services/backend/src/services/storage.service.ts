@@ -11,7 +11,10 @@ export async function uploadScanImage(params: {
   mimeType: 'image/jpeg' | 'image/png';
 }): Promise<{ imageKey: string }> {
   if (!s3Config.isConfigured) {
-    throw new ServiceUnavailableError('S3 storage is not configured', 'STORAGE_NOT_CONFIGURED');
+    throw new ServiceUnavailableError(
+      'Object storage is not configured (using "testing" placeholder)',
+      'STORAGE_NOT_CONFIGURED',
+    );
   }
 
   const ext = params.mimeType === 'image/png' ? 'png' : 'jpg';

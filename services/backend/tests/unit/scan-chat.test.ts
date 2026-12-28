@@ -40,6 +40,9 @@ vi.mock('../../src/services/agent-client.service', () => ({
   generateDiagnosis: vi.fn(),
   sendFollowUpChat: vi.fn(),
 }));
+vi.mock('../../src/services/rag-client.service', () => ({
+  tryRetrievePassagesForAgent: vi.fn(async () => []),
+}));
 
 import * as pool from '../../src/db/pool';
 import * as scanRepository from '../../src/repositories/scan.repository';
@@ -375,6 +378,12 @@ describe('scanService.createScan', () => {
       requestId: 'req-123',
     });
 
+    expect(mockedCvClient.predictCropImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cropHint: sampleFarm.crop_type,
+        requestId: 'req-123',
+      }),
+    );
     expect(dto.image_url).toBe('https://signed.example.com/leaf.jpg');
     expect(dto).not.toHaveProperty('image_key');
     expect(dto.expert_review).toBeNull();

@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { env } from '../config/env';
 import { servicesConfig } from '../config/services';
 import { checkDatabaseHealth } from '../db/pool';
 import { fetchWithTimeout } from '../utils/http-client.util';
@@ -9,6 +10,7 @@ export async function probeHttpDependency(
   baseUrl: string,
   serviceName: string,
   isConfigured: boolean,
+  options?: { requireLoadedCvModel?: boolean },
 ): Promise<DependencyStatus> {
   if (!isConfigured) {
     return 'not_configured';
@@ -16,10 +18,26 @@ export async function probeHttpDependency(
   try {
     const res = await fetchWithTimeout(`${baseUrl}/health`, {
       method: 'GET',
-      timeoutMs: 2000,
+      timeoutMs: env.HEALTH_PROBE_TIMEOUT_MS,
       serviceName,
     });
-    return res.ok ? 'up' : 'down';
+    if (!res.ok) {
+      return 'down';
+    }
+    if (options?.requireLoadedCvModel) {
+      try {
+        const payload = (await res.json()) as {
+          yolo_loaded?: unknown;
+          classifier_loaded?: unknown;
+        };
+        if (payload?.yolo_loaded === false && payload?.classifier_loaded === false) {
+          return 'down';
+        }
+      } catch {
+        // Non-JSON 2xx health payload stays treated as up for compatibility.
+      }
+    }
+    return 'up';
   } catch {
     return 'down';
   }
@@ -37,6 +55,7 @@ export async function getDependenciesHealth(): Promise<{
       servicesConfig.cv.baseUrl,
       servicesConfig.cv.name,
       servicesConfig.cv.isConfigured,
+      { requireLoadedCvModel: true },
     ),
     probeHttpDependency(
       servicesConfig.agent.baseUrl,

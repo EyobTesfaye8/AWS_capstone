@@ -147,6 +147,7 @@ vi.mock('../../src/services/rag-client.service', () => ({
   searchProtocols: vi.fn(async () => ({ passages: [] })),
   ingestDocument: vi.fn(async () => ({ document_id: 'doc-1' })),
   updateDocument: vi.fn(async () => ({ document_id: 'doc-1' })),
+  tryRetrievePassagesForAgent: vi.fn(async () => []),
 }));
 
 import { app } from '../../src/app';

@@ -1,6 +1,11 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/app';
+import { probeHttpDependency } from '../../src/controllers/health.controller';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('health and baseline middleware', () => {
   it('returns 200 on GET /health/live with X-Request-Id header', async () => {
@@ -32,5 +37,31 @@ describe('health and baseline middleware', () => {
       .send('{bad-json');
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('INVALID_JSON');
+  });
+
+  it('reports cv-service down when both yolo_loaded and classifier_loaded are false', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ status: 'ok', yolo_loaded: false, classifier_loaded: false }),
+        { status: 200 },
+      ),
+    );
+    await expect(
+      probeHttpDependency('http://cv.local:8001', 'cv-service', true, {
+        requireLoadedCvModel: true,
+      }),
+    ).resolves.toBe('down');
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ status: 'ok', yolo_loaded: true, classifier_loaded: false }),
+        { status: 200 },
+      ),
+    );
+    await expect(
+      probeHttpDependency('http://cv.local:8001', 'cv-service', true, {
+        requireLoadedCvModel: true,
+      }),
+    ).resolves.toBe('up');
   });
 });
