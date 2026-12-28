@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/bounding_box_overlay.dart';
 import '../../../../core/widgets/citation_card.dart';
@@ -56,6 +57,7 @@ class DiagnosisResultScreen extends StatelessWidget {
     final farmProvider = _maybeWatch<FarmProvider>(context);
     final settings = _maybeWatch<SettingsProvider>(context);
     final chatProvider = _maybeWatch<ChatProvider>(context);
+    final lang = settings?.languageCode ?? 'en';
     final resolvedFarmName = result == null
         ? null
         : (result.farmName ?? farmProvider?.farmById(result.farmId)?.farmName);
@@ -109,9 +111,9 @@ class DiagnosisResultScreen extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: background,
         elevation: 0,
-        title: const Text(
-          'Diagnosis Results',
-          style: TextStyle(
+        title: Text(
+          AppStrings.t('title_diagnosis', lang),
+          style: const TextStyle(
             fontWeight: FontWeight.bold,
             color: AppColors.ink,
           ),
@@ -297,9 +299,9 @@ class DiagnosisResultScreen extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 20),
-            const Text(
-              'Diagnosis overview',
-              style: TextStyle(
+            Text(
+              AppStrings.t('diag_overview', lang),
+              style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
                 color: AppColors.ink,
@@ -347,9 +349,9 @@ class DiagnosisResultScreen extends StatelessWidget {
                 const SizedBox(height: 12),
               ],
               if (uniqueCitations.isNotEmpty) ...[
-                const Text(
-                  'Verified references',
-                  style: TextStyle(
+                Text(
+                  AppStrings.t('diag_references', lang),
+                  style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                     color: AppColors.ink,
@@ -438,7 +440,7 @@ class DiagnosisResultScreen extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: () => QaChatDrawer.show(context, scan: result),
                   icon: const Icon(Icons.chat_bubble_outline_rounded, size: 19),
-                  label: const Text('Ask follow-up question'),
+                  label: Text(AppStrings.t('diag_follow_up', lang)),
                 ),
               ),
             ],
@@ -449,7 +451,7 @@ class DiagnosisResultScreen extends StatelessWidget {
               child: ElevatedButton.icon(
                 onPressed: () => Navigator.pop(context),
                 icon: const Icon(Icons.camera_alt_outlined),
-                label: const Text('Scan another crop'),
+                label: Text(AppStrings.t('diag_scan_another', lang)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: forest,
                   foregroundColor: Colors.white,

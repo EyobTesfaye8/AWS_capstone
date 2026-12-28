@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 
 import '../config/app_config.dart';
@@ -88,6 +90,27 @@ class ApiClient {
         queryParameters: queryParameters,
       );
       return _ensureMap(response.data, statusCode: response.statusCode);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  /// Sends a POST request expecting raw binary bytes (e.g. Amazon Polly MP3).
+  Future<Uint8List> postBytes(
+    String path, {
+    Object? data,
+  }) async {
+    try {
+      final response = await _dio.post<List<int>>(
+        path,
+        data: data,
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: const {'Accept': 'audio/mpeg, application/octet-stream'},
+        ),
+      );
+      final bytes = response.data ?? const <int>[];
+      return Uint8List.fromList(bytes);
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }

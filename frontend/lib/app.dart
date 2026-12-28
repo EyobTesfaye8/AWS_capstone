@@ -7,6 +7,7 @@ import 'core/constants/app_constants.dart';
 import 'core/network/api_client.dart';
 import 'core/network/health_service.dart';
 import 'core/router/app_router.dart';
+import 'core/services/localization_service.dart';
 import 'core/storage/secure_storage_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/admin/data/repositories/admin_repository.dart';
@@ -44,6 +45,7 @@ class _AgriIntelligenceAppState extends State<AgriIntelligenceApp> {
   late final SecureStorageService _storage;
   late final ApiClient _apiClient;
   late final HealthService _healthService;
+  late final LocalizationService _localizationService;
   late final AuthProvider _authProvider;
   late final FarmProvider _farmProvider;
   late final ScanProvider _scanProvider;
@@ -71,6 +73,7 @@ class _AgriIntelligenceAppState extends State<AgriIntelligenceApp> {
       },
     );
     _healthService = HealthService(apiClient: _apiClient);
+    _localizationService = LocalizationService(apiClient: _apiClient);
     _authProvider = AuthProvider(
       repository: AuthRepository(
         apiClient: _apiClient,
@@ -144,6 +147,7 @@ class _AgriIntelligenceAppState extends State<AgriIntelligenceApp> {
         Provider<AppConfig>.value(value: _config),
         Provider<ApiClient>.value(value: _apiClient),
         Provider<HealthService>.value(value: _healthService),
+        Provider<LocalizationService>.value(value: _localizationService),
         ChangeNotifierProvider<AuthProvider>.value(value: _authProvider),
         ChangeNotifierProvider<FarmProvider>.value(value: _farmProvider),
         ChangeNotifierProvider<ScanProvider>.value(value: _scanProvider),

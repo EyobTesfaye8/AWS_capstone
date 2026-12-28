@@ -11,7 +11,9 @@ import '../../features/knowledge_base/presentation/providers/knowledge_provider.
 import '../../features/notifications/presentation/providers/notifications_provider.dart';
 import '../../features/qa_chat/presentation/providers/chat_provider.dart';
 import '../../features/triage/presentation/providers/triage_provider.dart';
+import '../localization/app_strings.dart';
 import '../theme/app_colors.dart';
+import '../../features/settings/presentation/providers/settings_provider.dart';
 
 class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
   const AppTopBar({
@@ -30,6 +32,8 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final notifications = context.watch<NotificationsProvider>();
+    final settings = context.watch<SettingsProvider>();
+    final lang = settings.languageCode;
     final user = auth.user;
 
     return Container(
@@ -89,6 +93,37 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                // Compact EN / አማ language switcher (persists across the app)
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () =>
+                      settings.setLanguageCode(lang == 'am' ? 'en' : 'am'),
+                  child: Container(
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: lang == 'am'
+                          ? AppColors.softGreen
+                          : AppColors.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: lang == 'am'
+                            ? AppColors.primary
+                            : AppColors.border,
+                      ),
+                    ),
+                    child: Text(
+                      lang == 'am' ? 'አማ' : 'EN',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: lang == 'am' ? AppColors.primary : AppColors.ink,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 // Notification bell with unread dot
                 Stack(
                   clipBehavior: Clip.none,
@@ -203,60 +238,60 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
                       ),
                     ),
                     const PopupMenuDivider(),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'profile',
                       child: Row(
                         children: [
-                          Icon(Icons.person_outline_rounded, size: 18),
-                          SizedBox(width: 10),
-                          Text('Profile'),
+                          const Icon(Icons.person_outline_rounded, size: 18),
+                          const SizedBox(width: 10),
+                          Text(AppStrings.t('menu_profile', lang)),
                         ],
                       ),
                     ),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'guides',
                       child: Row(
                         children: [
-                          Icon(Icons.menu_book_outlined, size: 18),
-                          SizedBox(width: 10),
-                          Text('Extension Guides'),
+                          const Icon(Icons.menu_book_outlined, size: 18),
+                          const SizedBox(width: 10),
+                          Text(AppStrings.t('menu_guides', lang)),
                         ],
                       ),
                     ),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'settings',
                       child: Row(
                         children: [
-                          Icon(Icons.settings_outlined, size: 18),
-                          SizedBox(width: 10),
-                          Text('Settings'),
+                          const Icon(Icons.settings_outlined, size: 18),
+                          const SizedBox(width: 10),
+                          Text(AppStrings.t('menu_settings', lang)),
                         ],
                       ),
                     ),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'help',
                       child: Row(
                         children: [
-                          Icon(Icons.help_outline_rounded, size: 18),
-                          SizedBox(width: 10),
-                          Text('Help & Support'),
+                          const Icon(Icons.help_outline_rounded, size: 18),
+                          const SizedBox(width: 10),
+                          Text(AppStrings.t('menu_help', lang)),
                         ],
                       ),
                     ),
                     const PopupMenuDivider(),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'logout',
                       child: Row(
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.logout_rounded,
                             size: 18,
                             color: AppColors.dangerFg,
                           ),
-                          SizedBox(width: 10),
+                          const SizedBox(width: 10),
                           Text(
-                            'Sign out',
-                            style: TextStyle(color: AppColors.dangerFg),
+                            AppStrings.t('menu_sign_out', lang),
+                            style: const TextStyle(color: AppColors.dangerFg),
                           ),
                         ],
                       ),
@@ -413,21 +448,21 @@ class AppShell extends StatelessWidget {
 
   final StatefulNavigationShell navigationShell;
 
-  static const _tabTitles = [
-    'Home',
-    'My Farms',
-    'New Scan',
-    'Scan History',
-    'Insights',
-  ];
-
   @override
   Widget build(BuildContext context) {
     final index = navigationShell.currentIndex;
     final auth = context.watch<AuthProvider>();
+    final lang = context.watch<SettingsProvider>().languageCode;
+    final localizedTitles = [
+      AppStrings.t('title_home', lang),
+      AppStrings.t('title_farms', lang),
+      AppStrings.t('title_scan', lang),
+      AppStrings.t('title_history', lang),
+      AppStrings.t('title_insights', lang),
+    ];
     final title = index == 4 && auth.role.canAccessRegionalAnalytics
-        ? 'Outbreak Analytics'
-        : _tabTitles[index.clamp(0, _tabTitles.length - 1)];
+        ? AppStrings.t('title_outbreaks', lang)
+        : localizedTitles[index.clamp(0, localizedTitles.length - 1)];
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -455,6 +490,7 @@ class _FloatingNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final lang = context.watch<SettingsProvider>().languageCode;
     return SafeArea(
       top: false,
       child: Container(
@@ -477,32 +513,33 @@ class _FloatingNavBar extends StatelessWidget {
             _NavItem(
               icon: Icons.grid_view_outlined,
               activeIcon: Icons.grid_view_rounded,
-              label: 'Home',
+              label: AppStrings.t('nav_home', lang),
               selected: selectedIndex == 0,
               onTap: () => onSelected(0),
             ),
             _NavItem(
               icon: Icons.warehouse_outlined,
               activeIcon: Icons.warehouse_rounded,
-              label: 'Farms',
+              label: AppStrings.t('nav_farms', lang),
               selected: selectedIndex == 1,
               onTap: () => onSelected(1),
             ),
             _ScanNavButton(
+              label: AppStrings.t('nav_scan', lang),
               selected: selectedIndex == 2,
               onTap: () => onSelected(2),
             ),
             _NavItem(
               icon: Icons.history_rounded,
               activeIcon: Icons.history_rounded,
-              label: 'History',
+              label: AppStrings.t('nav_history', lang),
               selected: selectedIndex == 3,
               onTap: () => onSelected(3),
             ),
             _NavItem(
               icon: Icons.show_chart_rounded,
               activeIcon: Icons.show_chart_rounded,
-              label: 'Insights',
+              label: AppStrings.t('nav_insights', lang),
               selected: selectedIndex == 4,
               onTap: () => onSelected(4),
             ),
@@ -567,10 +604,12 @@ class _NavItem extends StatelessWidget {
 
 class _ScanNavButton extends StatelessWidget {
   const _ScanNavButton({
+    required this.label,
     required this.selected,
     required this.onTap,
   });
 
+  final String label;
   final bool selected;
   final VoidCallback onTap;
 
@@ -587,25 +626,26 @@ class _ScanNavButton extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             borderRadius: BorderRadius.circular(18),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(vertical: 9, horizontal: 2),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 2),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.photo_camera_outlined,
                     size: 20,
                     color: Colors.white,
                   ),
-                  SizedBox(height: 3),
+                  const SizedBox(height: 3),
                   Text(
-                    'Scan',
-                    style: TextStyle(
+                    label,
+                    style: const TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
                     ),
                     maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),

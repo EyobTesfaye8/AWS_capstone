@@ -92,7 +92,13 @@ export interface RiskAlert {
 export function getBackendBaseUrl(): string {
   const stored = window.localStorage.getItem(BACKEND_URL_KEY)?.trim();
   const envUrl = (import.meta.env.VITE_BACKEND_API_URL as string | undefined)?.trim();
-  return (stored || envUrl || 'http://localhost:3000/api/v1').replace(/\/+$/, '');
+  // On deployed HTTPS hosts (Vercel), default to the same-origin /backend-api proxy
+  // so browsers never block HTTPS -> HTTP EC2 mixed content or CORS.
+  const fallback =
+    typeof window !== 'undefined' && window.location.protocol === 'https:'
+      ? `${window.location.origin}/backend-api`
+      : 'http://51.20.78.230:3000/api/v1';
+  return (stored || envUrl || fallback).replace(/\/+$/, '');
 }
 
 export function setBackendBaseUrl(url: string): void {

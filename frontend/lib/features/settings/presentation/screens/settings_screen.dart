@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/health_service.dart';
+import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/app_shell.dart';
 import '../providers/settings_provider.dart';
@@ -98,6 +99,49 @@ class SettingsScreen extends StatelessWidget {
           _SectionCard(
             title: 'Display',
             children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          AppStrings.t('settings_language', settings.languageCode),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
+                        ),
+                        Text(
+                          AppStrings.t(
+                            'settings_language_sub',
+                            settings.languageCode,
+                          ),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'en', label: Text('EN')),
+                        ButtonSegment(value: 'am', label: Text('አማ')),
+                      ],
+                      selected: {settings.languageCode},
+                      onSelectionChanged: (selection) =>
+                          settings.setLanguageCode(selection.first),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 16),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Wrap(

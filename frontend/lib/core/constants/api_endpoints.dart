@@ -40,6 +40,11 @@ class ApiEndpoints {
   static String knowledgeDocumentById(String documentId) =>
       '/knowledge/documents/$documentId';
 
+  // AWS Localization (Amazon Translate + Amazon Polly)
+  static const String localizeLanguages = '/localize/languages';
+  static const String localizeTranslate = '/localize/translate';
+  static const String localizeSpeak = '/localize/speak';
+
   // Admin users
   static const String users = '/users';
   static String userById(String userId) => '/users/$userId';
