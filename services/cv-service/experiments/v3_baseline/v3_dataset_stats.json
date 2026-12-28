@@ -1,0 +1,170 @@
+{
+  "yolo_boxes": {
+    "train_target": 4973,
+    "train_other": 3485,
+    "val_target": 305,
+    "val_other": 147
+  },
+  "classes": [
+    {
+      "class": "Apple_Cedar_Apple_Rust",
+      "pd_train": 168,
+      "pv_train": 247,
+      "ext_train": 0,
+      "pd_val": 11,
+      "ext_val": 0
+    },
+    {
+      "class": "Apple_Healthy",
+      "pd_train": 237,
+      "pv_train": 1480,
+      "ext_train": 0,
+      "pd_val": 10,
+      "ext_val": 0
+    },
+    {
+      "class": "Apple_Scab",
+      "pd_train": 158,
+      "pv_train": 567,
+      "ext_train": 0,
+      "pd_val": 13,
+      "ext_val": 0
+    },
+    {
+      "class": "Corn_Blight",
+      "pd_train": 358,
+      "pv_train": 886,
+      "ext_train": 643,
+      "pd_val": 12,
+      "ext_val": 113
+    },
+    {
+      "class": "Corn_Common_Rust",
+      "pd_train": 117,
+      "pv_train": 1072,
+      "ext_train": 643,
+      "pd_val": 10,
+      "ext_val": 113
+    },
+    {
+      "class": "Corn_Gray_Leaf_Spot",
+      "pd_train": 75,
+      "pv_train": 461,
+      "ext_train": 643,
+      "pd_val": 4,
+      "ext_val": 113
+    },
+    {
+      "class": "Corn_Healthy",
+      "pd_train": 0,
+      "pv_train": 1045,
+      "ext_train": 601,
+      "pd_val": 0,
+      "ext_val": 105
+    },
+    {
+      "class": "Pepper_Bacterial_Spot",
+      "pd_train": 249,
+      "pv_train": 897,
+      "ext_train": 48,
+      "pd_val": 15,
+      "ext_val": 8
+    },
+    {
+      "class": "Pepper_Healthy",
+      "pd_train": 312,
+      "pv_train": 1330,
+      "ext_train": 51,
+      "pd_val": 11,
+      "ext_val": 9
+    },
+    {
+      "class": "Potato_Early_Blight",
+      "pd_train": 310,
+      "pv_train": 900,
+      "ext_train": 1020,
+      "pd_val": 17,
+      "ext_val": 180
+    },
+    {
+      "class": "Potato_Healthy",
+      "pd_train": 11,
+      "pv_train": 136,
+      "ext_train": 1020,
+      "pd_val": 0,
+      "ext_val": 180
+    },
+    {
+      "class": "Potato_Late_Blight",
+      "pd_train": 240,
+      "pv_train": 900,
+      "ext_train": 1020,
+      "pd_val": 10,
+      "ext_val": 180
+    },
+    {
+      "class": "Tomato_Bacterial_Spot",
+      "pd_train": 266,
+      "pv_train": 1914,
+      "ext_train": 0,
+      "pd_val": 14,
+      "ext_val": 0
+    },
+    {
+      "class": "Tomato_Early_Blight",
+      "pd_train": 195,
+      "pv_train": 900,
+      "ext_train": 0,
+      "pd_val": 19,
+      "ext_val": 0
+    },
+    {
+      "class": "Tomato_Healthy",
+      "pd_train": 369,
+      "pv_train": 1431,
+      "ext_train": 0,
+      "pd_val": 27,
+      "ext_val": 0
+    },
+    {
+      "class": "Tomato_Late_Blight",
+      "pd_train": 207,
+      "pv_train": 1718,
+      "ext_train": 0,
+      "pd_val": 14,
+      "ext_val": 0
+    },
+    {
+      "class": "Tomato_Leaf_Mold",
+      "pd_train": 277,
+      "pv_train": 856,
+      "ext_train": 0,
+      "pd_val": 16,
+      "ext_val": 0
+    },
+    {
+      "class": "Tomato_Mosaic_Virus",
+      "pd_train": 225,
+      "pv_train": 335,
+      "ext_train": 0,
+      "pd_val": 36,
+      "ext_val": 0
+    },
+    {
+      "class": "Tomato_Septoria_Leaf_Spot",
+      "pd_train": 412,
+      "pv_train": 1593,
+      "ext_train": 0,
+      "pd_val": 24,
+      "ext_val": 0
+    },
+    {
+      "class": "Tomato_Yellow_Leaf_Curl_Virus",
+      "pd_train": 787,
+      "pv_train": 4821,
+      "ext_train": 0,
+      "pd_val": 42,
+      "ext_val": 0
+    }
+  ]
+}

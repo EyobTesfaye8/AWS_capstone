@@ -1,0 +1,740 @@
+{
+  "version": "v4",
+  "crops": [
+    "apple",
+    "bean",
+    "coffee",
+    "corn",
+    "pepper",
+    "potato",
+    "tomato",
+    "wheat"
+  ],
+  "num_classes": 32,
+  "yolo_classes": [
+    "Apple_Cedar_Apple_Rust",
+    "Apple_Healthy",
+    "Apple_Scab",
+    "Corn_Blight",
+    "Corn_Common_Rust",
+    "Corn_Gray_Leaf_Spot",
+    "Pepper_Bacterial_Spot",
+    "Pepper_Healthy",
+    "Potato_Early_Blight",
+    "Potato_Healthy",
+    "Potato_Late_Blight",
+    "Tomato_Bacterial_Spot",
+    "Tomato_Early_Blight",
+    "Tomato_Healthy",
+    "Tomato_Late_Blight",
+    "Tomato_Leaf_Mold",
+    "Tomato_Mosaic_Virus",
+    "Tomato_Septoria_Leaf_Spot",
+    "Tomato_Yellow_Leaf_Curl_Virus",
+    "other_leaf"
+  ],
+  "yolo_boxes": {
+    "train_target": 4973,
+    "train_other": 3485,
+    "val_target": 305,
+    "val_other": 147
+  },
+  "dedup_dropped": 6,
+  "totals": {
+    "stage2_phase1_train": 52886,
+    "stage2_phase2_field_train": 26777,
+    "calibration_holdout": 1676,
+    "plantdoc_test": 273,
+    "multifield_test": 4183,
+    "combined_stage2_all": 58745,
+    "train_pct": 90.03,
+    "eval_pct": 9.97
+  },
+  "sources_train_phase1": {
+    "pv": {
+      "count": 26109,
+      "pct": 49.37,
+      "label": "PlantVillage (Penn State/EPFL)"
+    },
+    "ke_coffee": {
+      "count": 6000,
+      "pct": 11.35,
+      "label": "JMuBEN/JMuBEN2 Arabica Coffee (Kenya)"
+    },
+    "tz_pot": {
+      "count": 4797,
+      "pct": 9.07,
+      "label": "Irish Potato Imagery (Tanzania)"
+    },
+    "pd": {
+      "count": 4426,
+      "pct": 8.37,
+      "label": "PlantDoc (IIT Delhi)"
+    },
+    "tz_bean": {
+      "count": 3598,
+      "pct": 6.8,
+      "label": "Common Beans Imagery (Tanzania)"
+    },
+    "zn_maize": {
+      "count": 2380,
+      "pct": 4.5,
+      "label": "Zenodo Maize 12609449"
+    },
+    "yr19_wheat": {
+      "count": 1920,
+      "pct": 3.63,
+      "label": "Yellow-Rust-19 (Turkey Min. Ag.)"
+    },
+    "tom24": {
+      "count": 1575,
+      "pct": 2.98,
+      "label": "TOM2024 Raw (WASCAL W. Africa)"
+    },
+    "ug_bean": {
+      "count": 1037,
+      "pct": 1.96,
+      "label": "Makerere ibean (Uganda)"
+    },
+    "peru_pot": {
+      "count": 387,
+      "pct": 0.73,
+      "label": "Cajamarca Potato Late Blight (Peru)"
+    },
+    "eth_wheat": {
+      "count": 326,
+      "pct": 0.62,
+      "label": "Bread Wheat Stripe Rust (Ethiopia)"
+    },
+    "apple_fds": {
+      "count": 238,
+      "pct": 0.45,
+      "label": "AppleScabFDs (LatHort Latvia)"
+    },
+    "eth_pep": {
+      "count": 93,
+      "pct": 0.18,
+      "label": "Hawassa Univ. Hot Pepper (Ethiopia)"
+    }
+  },
+  "sources_calibration": {
+    "ke_coffee": {
+      "count": 450,
+      "pct": 26.85
+    },
+    "tz_pot": {
+      "count": 360,
+      "pct": 21.48
+    },
+    "tz_bean": {
+      "count": 270,
+      "pct": 16.11
+    },
+    "zn_maize": {
+      "count": 177,
+      "pct": 10.56
+    },
+    "yr19_wheat": {
+      "count": 144,
+      "pct": 8.59
+    },
+    "tom24": {
+      "count": 119,
+      "pct": 7.1
+    },
+    "ug_bean": {
+      "count": 78,
+      "pct": 4.65
+    },
+    "peru_pot": {
+      "count": 29,
+      "pct": 1.73
+    },
+    "eth_wheat": {
+      "count": 25,
+      "pct": 1.49
+    },
+    "apple_fds": {
+      "count": 17,
+      "pct": 1.01
+    },
+    "eth_pep": {
+      "count": 7,
+      "pct": 0.42
+    }
+  },
+  "sources_multifield_test": {
+    "ke_coffee": {
+      "count": 1050,
+      "pct": 25.1
+    },
+    "tz_pot": {
+      "count": 839,
+      "pct": 20.06
+    },
+    "tz_bean": {
+      "count": 630,
+      "pct": 15.06
+    },
+    "zn_maize": {
+      "count": 417,
+      "pct": 9.97
+    },
+    "yr19_wheat": {
+      "count": 336,
+      "pct": 8.03
+    },
+    "tom24": {
+      "count": 276,
+      "pct": 6.6
+    },
+    "pd": {
+      "count": 273,
+      "pct": 6.53
+    },
+    "ug_bean": {
+      "count": 180,
+      "pct": 4.3
+    },
+    "peru_pot": {
+      "count": 68,
+      "pct": 1.63
+    },
+    "eth_wheat": {
+      "count": 56,
+      "pct": 1.34
+    },
+    "apple_fds": {
+      "count": 42,
+      "pct": 1.0
+    },
+    "eth_pep": {
+      "count": 16,
+      "pct": 0.38
+    }
+  },
+  "per_class": [
+    {
+      "class": "Apple_Cedar_Apple_Rust",
+      "crop": "apple",
+      "p1_train_total": 441,
+      "p2_field_train": 166,
+      "pv_train": 275,
+      "pd_train": 166,
+      "ext_train": 0,
+      "pd_test": 11,
+      "cal_holdout": 0,
+      "multifield_test": 11,
+      "train_sources": {
+        "pv": 275,
+        "pd": 166
+      }
+    },
+    {
+      "class": "Apple_Healthy",
+      "crop": "apple",
+      "p1_train_total": 1954,
+      "p2_field_train": 309,
+      "pv_train": 1645,
+      "pd_train": 237,
+      "ext_train": 72,
+      "pd_test": 10,
+      "cal_holdout": 5,
+      "multifield_test": 23,
+      "train_sources": {
+        "pd": 237,
+        "pv": 1645,
+        "apple_fds": 72
+      }
+    },
+    {
+      "class": "Apple_Scab",
+      "crop": "apple",
+      "p1_train_total": 946,
+      "p2_field_train": 316,
+      "pv_train": 630,
+      "pd_train": 150,
+      "ext_train": 166,
+      "pd_test": 13,
+      "cal_holdout": 12,
+      "multifield_test": 42,
+      "train_sources": {
+        "pv": 630,
+        "apple_fds": 166,
+        "pd": 150
+      }
+    },
+    {
+      "class": "Bean_Angular_Leaf_Spot",
+      "crop": "bean",
+      "p1_train_total": 346,
+      "p2_field_train": 346,
+      "pv_train": 0,
+      "pd_train": 0,
+      "ext_train": 346,
+      "pd_test": 0,
+      "cal_holdout": 26,
+      "multifield_test": 60,
+      "train_sources": {
+        "ug_bean": 346
+      }
+    },
+    {
+      "class": "Bean_Anthracnose",
+      "crop": "bean",
+      "p1_train_total": 1200,
+      "p2_field_train": 1200,
+      "pv_train": 0,
+      "pd_train": 0,
+      "ext_train": 1200,
+      "pd_test": 0,
+      "cal_holdout": 90,
+      "multifield_test": 210,
+      "train_sources": {
+        "tz_bean": 1200
+      }
+    },
+    {
+      "class": "Bean_Healthy",
+      "crop": "bean",
+      "p1_train_total": 1542,
+      "p2_field_train": 1542,
+      "pv_train": 0,
+      "pd_train": 0,
+      "ext_train": 1542,
+      "pd_test": 0,
+      "cal_holdout": 116,
+      "multifield_test": 269,
+      "train_sources": {
+        "ug_bean": 342,
+        "tz_bean": 1200
+      }
+    },
+    {
+      "class": "Bean_Rust",
+      "crop": "bean",
+      "p1_train_total": 1547,
+      "p2_field_train": 1547,
+      "pv_train": 0,
+      "pd_train": 0,
+      "ext_train": 1547,
+      "pd_test": 0,
+      "cal_holdout": 116,
+      "multifield_test": 271,
+      "train_sources": {
+        "tz_bean": 1198,
+        "ug_bean": 349
+      }
+    },
+    {
+      "class": "Coffee_Cercospora",
+      "crop": "coffee",
+      "p1_train_total": 1200,
+      "p2_field_train": 1200,
+      "pv_train": 0,
+      "pd_train": 0,
+      "ext_train": 1200,
+      "pd_test": 0,
+      "cal_holdout": 90,
+      "multifield_test": 210,
+      "train_sources": {
+        "ke_coffee": 1200
+      }
+    },
+    {
+      "class": "Coffee_Healthy",
+      "crop": "coffee",
+      "p1_train_total": 1200,
+      "p2_field_train": 1200,
+      "pv_train": 0,
+      "pd_train": 0,
+      "ext_train": 1200,
+      "pd_test": 0,
+      "cal_holdout": 90,
+      "multifield_test": 210,
+      "train_sources": {
+        "ke_coffee": 1200
+      }
+    },
+    {
+      "class": "Coffee_Leaf_Rust",
+      "crop": "coffee",
+      "p1_train_total": 1200,
+      "p2_field_train": 1200,
+      "pv_train": 0,
+      "pd_train": 0,
+      "ext_train": 1200,
+      "pd_test": 0,
+      "cal_holdout": 90,
+      "multifield_test": 210,
+      "train_sources": {
+        "ke_coffee": 1200
+      }
+    },
+    {
+      "class": "Coffee_Miner",
+      "crop": "coffee",
+      "p1_train_total": 1200,
+      "p2_field_train": 1200,
+      "pv_train": 0,
+      "pd_train": 0,
+      "ext_train": 1200,
+      "pd_test": 0,
+      "cal_holdout": 90,
+      "multifield_test": 210,
+      "train_sources": {
+        "ke_coffee": 1200
+      }
+    },
+    {
+      "class": "Coffee_Phoma",
+      "crop": "coffee",
+      "p1_train_total": 1200,
+      "p2_field_train": 1200,
+      "pv_train": 0,
+      "pd_train": 0,
+      "ext_train": 1200,
+      "pd_test": 0,
+      "cal_holdout": 90,
+      "multifield_test": 210,
+      "train_sources": {
+        "ke_coffee": 1200
+      }
+    },
+    {
+      "class": "Corn_Blight",
+      "crop": "corn",
+      "p1_train_total": 2070,
+      "p2_field_train": 1085,
+      "pv_train": 985,
+      "pd_train": 354,
+      "ext_train": 731,
+      "pd_test": 12,
+      "cal_holdout": 55,
+      "multifield_test": 140,
+      "train_sources": {
+        "zn_maize": 605,
+        "pd": 354,
+        "pv": 985,
+        "tom24": 126
+      }
+    },
+    {
+      "class": "Corn_Common_Rust",
+      "crop": "corn",
+      "p1_train_total": 1993,
+      "p2_field_train": 801,
+      "pv_train": 1192,
+      "pd_train": 117,
+      "ext_train": 684,
+      "pd_test": 10,
+      "cal_holdout": 51,
+      "multifield_test": 130,
+      "train_sources": {
+        "pv": 1192,
+        "zn_maize": 605,
+        "tom24": 79,
+        "pd": 117
+      }
+    },
+    {
+      "class": "Corn_Gray_Leaf_Spot",
+      "crop": "corn",
+      "p1_train_total": 1193,
+      "p2_field_train": 680,
+      "pv_train": 513,
+      "pd_train": 75,
+      "ext_train": 605,
+      "pd_test": 4,
+      "cal_holdout": 45,
+      "multifield_test": 110,
+      "train_sources": {
+        "zn_maize": 605,
+        "pv": 513,
+        "pd": 75
+      }
+    },
+    {
+      "class": "Corn_Healthy",
+      "crop": "corn",
+      "p1_train_total": 2192,
+      "p2_field_train": 1030,
+      "pv_train": 1162,
+      "pd_train": 0,
+      "ext_train": 1030,
+      "pd_test": 0,
+      "cal_holdout": 77,
+      "multifield_test": 180,
+      "train_sources": {
+        "pv": 1162,
+        "tom24": 465,
+        "zn_maize": 565
+      }
+    },
+    {
+      "class": "Pepper_Bacterial_Spot",
+      "crop": "pepper",
+      "p1_train_total": 1266,
+      "p2_field_train": 269,
+      "pv_train": 997,
+      "pd_train": 224,
+      "ext_train": 45,
+      "pd_test": 15,
+      "cal_holdout": 3,
+      "multifield_test": 23,
+      "train_sources": {
+        "pv": 997,
+        "pd": 224,
+        "eth_pep": 45
+      }
+    },
+    {
+      "class": "Pepper_Healthy",
+      "crop": "pepper",
+      "p1_train_total": 1830,
+      "p2_field_train": 352,
+      "pv_train": 1478,
+      "pd_train": 304,
+      "ext_train": 48,
+      "pd_test": 11,
+      "cal_holdout": 4,
+      "multifield_test": 19,
+      "train_sources": {
+        "pv": 1478,
+        "pd": 304,
+        "eth_pep": 48
+      }
+    },
+    {
+      "class": "Potato_Early_Blight",
+      "crop": "potato",
+      "p1_train_total": 2893,
+      "p2_field_train": 1893,
+      "pv_train": 1000,
+      "pd_train": 293,
+      "ext_train": 1600,
+      "pd_test": 17,
+      "cal_holdout": 120,
+      "multifield_test": 297,
+      "train_sources": {
+        "tz_pot": 1600,
+        "pv": 1000,
+        "pd": 293
+      }
+    },
+    {
+      "class": "Potato_Healthy",
+      "crop": "potato",
+      "p1_train_total": 1935,
+      "p2_field_train": 1783,
+      "pv_train": 152,
+      "pd_train": 11,
+      "ext_train": 1772,
+      "pd_test": 0,
+      "cal_holdout": 133,
+      "multifield_test": 310,
+      "train_sources": {
+        "tz_pot": 1599,
+        "pv": 152,
+        "peru_pot": 173,
+        "pd": 11
+      }
+    },
+    {
+      "class": "Potato_Late_Blight",
+      "crop": "potato",
+      "p1_train_total": 3046,
+      "p2_field_train": 2046,
+      "pv_train": 1000,
+      "pd_train": 234,
+      "ext_train": 1812,
+      "pd_test": 8,
+      "cal_holdout": 136,
+      "multifield_test": 325,
+      "train_sources": {
+        "tz_pot": 1598,
+        "pv": 1000,
+        "pd": 234,
+        "peru_pot": 214
+      }
+    },
+    {
+      "class": "Tomato_Bacterial_Spot",
+      "crop": "tomato",
+      "p1_train_total": 2365,
+      "p2_field_train": 238,
+      "pv_train": 2127,
+      "pd_train": 238,
+      "ext_train": 0,
+      "pd_test": 14,
+      "cal_holdout": 0,
+      "multifield_test": 14,
+      "train_sources": {
+        "pv": 2127,
+        "pd": 238
+      }
+    },
+    {
+      "class": "Tomato_Early_Blight",
+      "crop": "tomato",
+      "p1_train_total": 1402,
+      "p2_field_train": 402,
+      "pv_train": 1000,
+      "pd_train": 180,
+      "ext_train": 222,
+      "pd_test": 19,
+      "cal_holdout": 17,
+      "multifield_test": 58,
+      "train_sources": {
+        "pv": 1000,
+        "pd": 180,
+        "tom24": 222
+      }
+    },
+    {
+      "class": "Tomato_Healthy",
+      "crop": "tomato",
+      "p1_train_total": 2567,
+      "p2_field_train": 976,
+      "pv_train": 1591,
+      "pd_train": 351,
+      "ext_train": 625,
+      "pd_test": 27,
+      "cal_holdout": 47,
+      "multifield_test": 136,
+      "train_sources": {
+        "pv": 1591,
+        "pd": 351,
+        "tom24": 625
+      }
+    },
+    {
+      "class": "Tomato_Late_Blight",
+      "crop": "tomato",
+      "p1_train_total": 2172,
+      "p2_field_train": 263,
+      "pv_train": 1909,
+      "pd_train": 205,
+      "ext_train": 58,
+      "pd_test": 14,
+      "cal_holdout": 4,
+      "multifield_test": 25,
+      "train_sources": {
+        "pv": 1909,
+        "pd": 205,
+        "tom24": 58
+      }
+    },
+    {
+      "class": "Tomato_Leaf_Mold",
+      "crop": "tomato",
+      "p1_train_total": 1194,
+      "p2_field_train": 242,
+      "pv_train": 952,
+      "pd_train": 242,
+      "ext_train": 0,
+      "pd_test": 10,
+      "cal_holdout": 0,
+      "multifield_test": 10,
+      "train_sources": {
+        "pv": 952,
+        "pd": 242
+      }
+    },
+    {
+      "class": "Tomato_Mosaic_Virus",
+      "crop": "tomato",
+      "p1_train_total": 537,
+      "p2_field_train": 164,
+      "pv_train": 373,
+      "pd_train": 164,
+      "ext_train": 0,
+      "pd_test": 31,
+      "cal_holdout": 0,
+      "multifield_test": 31,
+      "train_sources": {
+        "pd": 164,
+        "pv": 373
+      }
+    },
+    {
+      "class": "Tomato_Septoria_Leaf_Spot",
+      "crop": "tomato",
+      "p1_train_total": 2159,
+      "p2_field_train": 388,
+      "pv_train": 1771,
+      "pd_train": 388,
+      "ext_train": 0,
+      "pd_test": 23,
+      "cal_holdout": 0,
+      "multifield_test": 23,
+      "train_sources": {
+        "pd": 388,
+        "pv": 1771
+      }
+    },
+    {
+      "class": "Tomato_Yellow_Leaf_Curl_Virus",
+      "crop": "tomato",
+      "p1_train_total": 5850,
+      "p2_field_train": 493,
+      "pv_train": 5357,
+      "pd_train": 493,
+      "ext_train": 0,
+      "pd_test": 24,
+      "cal_holdout": 0,
+      "multifield_test": 24,
+      "train_sources": {
+        "pv": 5357,
+        "pd": 493
+      }
+    },
+    {
+      "class": "Wheat_Healthy",
+      "crop": "wheat",
+      "p1_train_total": 1042,
+      "p2_field_train": 1042,
+      "pv_train": 0,
+      "pd_train": 0,
+      "ext_train": 1042,
+      "pd_test": 0,
+      "cal_holdout": 78,
+      "multifield_test": 182,
+      "train_sources": {
+        "yr19_wheat": 960,
+        "eth_wheat": 82
+      }
+    },
+    {
+      "class": "Wheat_Septoria",
+      "crop": "wheat",
+      "p1_train_total": 78,
+      "p2_field_train": 78,
+      "pv_train": 0,
+      "pd_train": 0,
+      "ext_train": 78,
+      "pd_test": 0,
+      "cal_holdout": 6,
+      "multifield_test": 13,
+      "train_sources": {
+        "eth_wheat": 78
+      }
+    },
+    {
+      "class": "Wheat_Stripe_Rust",
+      "crop": "wheat",
+      "p1_train_total": 1126,
+      "p2_field_train": 1126,
+      "pv_train": 0,
+      "pd_train": 0,
+      "ext_train": 1126,
+      "pd_test": 0,
+      "cal_holdout": 85,
+      "multifield_test": 197,
+      "train_sources": {
+        "yr19_wheat": 960,
+        "eth_wheat": 166
+      }
+    }
+  ]
+}

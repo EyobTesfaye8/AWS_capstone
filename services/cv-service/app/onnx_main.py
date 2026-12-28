@@ -3,9 +3,10 @@
 from contextlib import asynccontextmanager
 import os
 from typing import Optional
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.core.config import settings
 from app.core.logging import setup_logging
 from app.schemas.cv_response import CVPredictResponse, HealthResponse, QualityValidationResponse
 from app.services.image_validator import validate_image_bytes
@@ -23,10 +24,17 @@ async def lifespan(app: FastAPI):
     logger.info("Shutting down Agri-AI CV ONNX Service")
 
 
+def verify_api_key(x_api_key: Optional[str] = Header(default=None, alias="X-API-Key")) -> None:
+    """Optional shared-secret auth for cross-account calls (active only when CV_API_KEY env var is set)."""
+    expected = os.getenv("CV_API_KEY", settings.cv_api_key).strip()
+    if expected and x_api_key != expected:
+        raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key header.")
+
+
 app = FastAPI(
     title="Agri-AI CV Service (ONNX Runtime)",
-    version="2.0.0",
-    description="OpenCV Quality Gate + Two-Stage YOLOv8s & EfficientNet-B0 FP32 ONNX Crop Disease API",
+    version="4.0.0",
+    description="OpenCV Quality Gate + Two-Stage YOLOv8 & ConvNeXt/EfficientNet FP32 ONNX Crop Disease API",
     lifespan=lifespan,
 )
 
@@ -40,8 +48,15 @@ app.add_middleware(
 
 
 @app.get("/", tags=["Health"])
-def root() -> dict:
-    return {"service": "Agri-AI CV Service (ONNX Runtime)", "version": "2.0.0", "status": "ok"}
+def root(request: Request) -> dict:
+    eng: OnnxTwoStageEngine = request.app.state.engine
+    return {
+        "service": "Agri-AI CV Service (ONNX Runtime)",
+        "version": eng.model_version,
+        "status": "ok",
+        "crops": sorted({c.split("_", 1)[0].lower() for c in eng.clf_classes}),
+        "num_classes": len(eng.clf_classes),
+    }
 
 
 @app.get("/health", response_model=HealthResponse, tags=["Health"])
@@ -57,7 +72,7 @@ def health(request: Request) -> HealthResponse:
     )
 
 
-@app.post("/validate", response_model=QualityValidationResponse, tags=["Quality Gate"])
+@app.post("/validate", response_model=QualityValidationResponse, tags=["Quality Gate"], dependencies=[Depends(verify_api_key)])
 async def validate_crop_image(
     file: Optional[UploadFile] = File(default=None),
     image: Optional[UploadFile] = File(default=None),
@@ -70,8 +85,8 @@ async def validate_crop_image(
     return QualityValidationResponse(quality_passed=res.passed, quality_issue=res.issue, metrics=res.metrics)
 
 
-@app.post("/predict", response_model=CVPredictResponse, tags=["Prediction"])
-@app.post("/validate-and-predict", response_model=CVPredictResponse, tags=["Prediction"])
+@app.post("/predict", response_model=CVPredictResponse, tags=["Prediction"], dependencies=[Depends(verify_api_key)])
+@app.post("/validate-and-predict", response_model=CVPredictResponse, tags=["Prediction"], dependencies=[Depends(verify_api_key)])
 async def predict_crop_disease(
     request: Request,
     file: Optional[UploadFile] = File(default=None),

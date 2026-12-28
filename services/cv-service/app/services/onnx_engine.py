@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 import urllib.request
@@ -20,6 +21,19 @@ IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 DEFAULT_HF_BASE = "https://huggingface.co/AbelaTT/agri-cv-models/resolve/main/v2_onnx"
+
+
+def _ensure_file_s3(local_path: Path, bucket: str, key: str, region: str) -> Path:
+    """Download model artifact from private Amazon S3 using IAM role credentials if missing locally."""
+    if local_path.exists() and local_path.stat().st_size > 0:
+        return local_path
+    import boto3
+
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    logger.info("Downloading s3://%s/%s -> %s (region=%s)", bucket, key, local_path, region)
+    s3 = boto3.client("s3", region_name=region)
+    s3.download_file(bucket, key, str(local_path))
+    return local_path
 
 
 def _ensure_file(local_path: Path, remote_url: str) -> Path:
@@ -80,11 +94,31 @@ class OnnxTwoStageEngine:
 
     def __init__(self, weights_dir: Optional[Path] = None, hf_base_url: str = DEFAULT_HF_BASE) -> None:
         base_dir = weights_dir or (settings.resolve_path("weights") / "onnx")
-        meta_path = _ensure_file(base_dir / "v2_model_meta.json", f"{hf_base_url}/v2_model_meta.json")
-        yolo_path = _ensure_file(base_dir / "yolo_v2_best.onnx", f"{hf_base_url}/yolo_v2_best.onnx")
-        clf_path = _ensure_file(base_dir / "classifier_v2_best.onnx", f"{hf_base_url}/classifier_v2_best.onnx")
+        meta_file = os.getenv("ONNX_META_FILE", "v2_model_meta.json")
+        yolo_file = os.getenv("ONNX_YOLO_FILE", "yolo_v2_best.onnx")
+        clf_file = os.getenv("ONNX_CLF_FILE", "classifier_v2_best.onnx")
 
+        s3_bucket = os.getenv("S3_WEIGHTS_BUCKET", settings.s3_weights_bucket).strip()
+        s3_prefix = os.getenv("S3_WEIGHTS_PREFIX", settings.s3_weights_prefix).strip().strip("/")
+        aws_region = os.getenv("AWS_REGION", settings.aws_region).strip()
+
+        def _fetch(filename: str) -> Path:
+            dest = base_dir / filename
+            if s3_bucket:
+                key = f"{s3_prefix}/{filename}" if s3_prefix else filename
+                return _ensure_file_s3(dest, s3_bucket, key, aws_region)
+            return _ensure_file(dest, f"{hf_base_url.rstrip('/')}/{filename}")
+
+        meta_path = _fetch(meta_file)
         self.meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        yolo_file = self.meta.get("yolo_file", yolo_file)
+        clf_file = self.meta.get("classifier_file", clf_file)
+
+        yolo_path = _fetch(yolo_file)
+        clf_path = _fetch(clf_file)
+
+        self.model_version = str(self.meta.get("version", "onnx_fp32"))
+        self.temperature = max(0.1, float(self.meta.get("temperature_scaling_T", 1.0)))
         self.yolo_img_size = int(self.meta["yolo"]["img_size"])
         self.yolo_names: Dict[int, str] = {int(k): v for k, v in self.meta["yolo"]["names"].items()}
 
@@ -167,7 +201,7 @@ class OnnxTwoStageEngine:
             detections.append((x1, y1, x2, y2, float(confs[int(idx)]), self.yolo_names.get(cid, f"class_{cid}")))
         return detections
 
-    def _run_classifier(self, roi_bgr: np.ndarray, crop_hint: Optional[str] = None) -> Tuple[str, float]:
+    def _run_classifier_probs(self, roi_bgr: np.ndarray, crop_hint: Optional[str] = None) -> np.ndarray:
         roi_rgb = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2RGB)
         resized = cv2.resize(roi_rgb, (self.clf_img_size, self.clf_img_size), interpolation=cv2.INTER_LINEAR)
         arr = resized.astype(np.float32) / 255.0
@@ -175,6 +209,7 @@ class OnnxTwoStageEngine:
         blob = np.transpose(arr, (2, 0, 1))[np.newaxis, ...]
 
         logits = self.clf_session.run(None, {self.clf_input_name: blob})[0][0].astype(np.float32)
+        logits = logits / self.temperature
 
         # Zero-retraining crop-hint logit masking
         if crop_hint:
@@ -191,9 +226,30 @@ class OnnxTwoStageEngine:
                     masked[i] = logits[i]
                 logits = masked
 
-        probs = _softmax(logits)
-        best_idx = int(np.argmax(probs))
-        return self.clf_classes[best_idx], float(probs[best_idx])
+        return _softmax(logits)
+
+    def _fuse_with_yolo_vote(
+        self,
+        clf_probs: np.ndarray,
+        yolo_label: str,
+        yolo_conf: float,
+        crop_hint: Optional[str] = None,
+    ) -> Tuple[str, float]:
+        w_yolo = max(0.0, min(0.5, float(settings.yolo_disease_weight)))
+        fused = clf_probs.copy()
+        if w_yolo > 0.0 and yolo_label.lower() != "other_leaf":
+            target = map_raw_label(yolo_label, crop_hint=crop_hint)[:2]
+            vote_idx = None
+            for i, name in enumerate(self.clf_classes):
+                if name == yolo_label or map_raw_label(name)[:2] == target:
+                    vote_idx = i
+                    break
+            if vote_idx is not None:
+                yolo_vec = np.zeros_like(fused)
+                yolo_vec[vote_idx] = min(1.0, max(0.0, yolo_conf))
+                fused = ((1.0 - w_yolo) * fused) + (w_yolo * yolo_vec)
+        best_idx = int(np.argmax(fused))
+        return self.clf_classes[best_idx], float(min(1.0, fused[best_idx]))
 
     def predict(
         self,
@@ -209,13 +265,20 @@ class OnnxTwoStageEngine:
         predictions: List[PredictionItem] = []
         detected_crop: Optional[str] = crop_hint.lower() if crop_hint else None
 
-        for x1, y1, x2, y2, yolo_conf, _yolo_label in detections:
+        # Prefer specific target-crop boxes; ignore generic 'other_leaf' only when target boxes exist
+        target_dets = [d for d in detections if d[5].lower() != "other_leaf"]
+        chosen_dets = target_dets if target_dets else detections
+
+        for x1, y1, x2, y2, yolo_conf, yolo_label in chosen_dets:
             px1, py1, px2, py2 = _expand_bbox(x1, y1, x2, y2, width, height, self.roi_pad_ratio)
             roi = image_bgr[py1:py2, px1:px2]
             if roi.size == 0:
                 continue
-            clf_label, clf_conf = self._run_classifier(roi, crop_hint=crop_hint)
-            combined_conf = round(min(1.0, (yolo_conf * 0.35) + (clf_conf * 0.65)), 4)
+            clf_probs = self._run_classifier_probs(roi, crop_hint=crop_hint)
+            clf_label, fused_conf = self._fuse_with_yolo_vote(
+                clf_probs, yolo_label, yolo_conf, crop_hint=crop_hint
+            )
+            combined_conf = round(fused_conf, 4)
             crop, clean_label, category = map_raw_label(clf_label, crop_hint=crop_hint)
             if crop and not detected_crop:
                 detected_crop = crop
@@ -230,7 +293,10 @@ class OnnxTwoStageEngine:
 
         # Fallback: whole-leaf classification if YOLO proposes no box
         if not predictions:
-            clf_label, clf_conf = self._run_classifier(image_bgr, crop_hint=crop_hint)
+            clf_probs = self._run_classifier_probs(image_bgr, crop_hint=crop_hint)
+            best_idx = int(np.argmax(clf_probs))
+            clf_label = self.clf_classes[best_idx]
+            clf_conf = float(clf_probs[best_idx])
             crop, clean_label, category = map_raw_label(clf_label, crop_hint=crop_hint)
             if crop and not detected_crop:
                 detected_crop = crop
