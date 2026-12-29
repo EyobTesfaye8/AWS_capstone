@@ -186,20 +186,53 @@ export async function submitTriageReview(
 export async function fetchAnalyticsOverview(windowDays = 14) {
   const client = backendClient();
   const [freqRes, trendRes, regionRes, alertRes] = await Promise.all([
-    client.get<{ data: DiseaseFrequencyItem[] }>('/analytics/disease-frequency'),
-    client.get<{ data: OutbreakTrendPoint[] }>('/analytics/trends'),
-    client.get<{ data: RegionRiskSummary[] }>('/analytics/regions'),
-    client.get<{ alerts: RiskAlert[]; window_days: number; generated_at: string }>(
-      '/analytics/risk-alerts',
-      { params: { window_days: windowDays } },
+    client.get<{ data?: { items?: DiseaseFrequencyItem[] } | DiseaseFrequencyItem[] }>(
+      '/analytics/disease-frequency',
     ),
+    client.get<{ data?: { points?: OutbreakTrendPoint[] } | OutbreakTrendPoint[] }>(
+      '/analytics/trends',
+    ),
+    client.get<{ data?: { regions?: RegionRiskSummary[] } | RegionRiskSummary[] }>(
+      '/analytics/regions',
+    ),
+    client.get<{
+      data?: { alerts?: RiskAlert[]; window_days?: number; generated_at?: string };
+      alerts?: RiskAlert[];
+      window_days?: number;
+      generated_at?: string;
+    }>('/analytics/risk-alerts', { params: { window_days: windowDays } }),
   ]);
+
+  const rawFreq = freqRes.data?.data;
+  const diseaseFrequency = Array.isArray(rawFreq)
+    ? rawFreq
+    : Array.isArray(rawFreq?.items)
+      ? rawFreq.items
+      : [];
+
+  const rawTrends = trendRes.data?.data;
+  const trends = Array.isArray(rawTrends)
+    ? rawTrends
+    : Array.isArray(rawTrends?.points)
+      ? rawTrends.points
+      : [];
+
+  const rawRegions = regionRes.data?.data;
+  const regions = Array.isArray(rawRegions)
+    ? rawRegions
+    : Array.isArray(rawRegions?.regions)
+      ? rawRegions.regions
+      : [];
+
+  const rawAlertsPayload = alertRes.data?.data ?? alertRes.data;
+  const alerts = Array.isArray(rawAlertsPayload?.alerts) ? rawAlertsPayload.alerts : [];
+
   return {
-    diseaseFrequency: freqRes.data.data ?? [],
-    trends: trendRes.data.data ?? [],
-    regions: regionRes.data.data ?? [],
-    alerts: alertRes.data.alerts ?? [],
-    windowDays: alertRes.data.window_days ?? windowDays,
+    diseaseFrequency,
+    trends,
+    regions,
+    alerts,
+    windowDays: rawAlertsPayload?.window_days ?? windowDays,
   };
 }
 
