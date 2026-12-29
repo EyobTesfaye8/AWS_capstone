@@ -9,7 +9,10 @@ interface ChatTurn {
   images?: { caption?: string; thumbnail_url?: string }[];
 }
 
-const DEFAULT_RAG_URL = 'https://13-51-237-3.sslip.io';
+const DEFAULT_RAG_URL =
+  typeof window !== 'undefined' && window.location.protocol === 'https:'
+    ? `${window.location.origin}/rag-api`
+    : 'https://13-51-237-3.sslip.io';
 const CROPS = ['all', 'tomato', 'maize', 'potato', 'pepper', 'apple', 'bean', 'coffee', 'wheat'];
 
 export function SpecialistAssistantPage() {

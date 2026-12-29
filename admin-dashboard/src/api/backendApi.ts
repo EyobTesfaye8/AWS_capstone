@@ -90,19 +90,29 @@ export interface RiskAlert {
 }
 
 export function getBackendBaseUrl(): string {
+  const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
+  const proxyUrl = isHttps ? `${window.location.origin}/backend-api` : 'http://51.20.78.230:3000/api/v1';
   const stored = window.localStorage.getItem(BACKEND_URL_KEY)?.trim();
   const envUrl = (import.meta.env.VITE_BACKEND_API_URL as string | undefined)?.trim();
-  // On deployed HTTPS hosts (Vercel), default to the same-origin /backend-api proxy
-  // so browsers never block HTTPS -> HTTP EC2 mixed content or CORS.
-  const fallback =
-    typeof window !== 'undefined' && window.location.protocol === 'https:'
-      ? `${window.location.origin}/backend-api`
-      : 'http://51.20.78.230:3000/api/v1';
-  return (stored || envUrl || fallback).replace(/\/+$/, '');
+
+  // Auto-upgrade any stale/mixed-content HTTP URL when served over HTTPS (Vercel)
+  if (isHttps && stored && stored.startsWith('http://')) {
+    return proxyUrl;
+  }
+  if (isHttps && envUrl && envUrl.startsWith('http://')) {
+    return proxyUrl;
+  }
+  return (stored || envUrl || proxyUrl).replace(/\/+$/, '');
 }
 
 export function setBackendBaseUrl(url: string): void {
-  window.localStorage.setItem(BACKEND_URL_KEY, url.trim().replace(/\/+$/, ''));
+  const cleaned = url.trim().replace(/\/+$/, '');
+  const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
+  if (isHttps && cleaned.startsWith('http://')) {
+    window.localStorage.setItem(BACKEND_URL_KEY, `${window.location.origin}/backend-api`);
+    return;
+  }
+  window.localStorage.setItem(BACKEND_URL_KEY, cleaned);
 }
 
 export function getBackendToken(): string | null {
