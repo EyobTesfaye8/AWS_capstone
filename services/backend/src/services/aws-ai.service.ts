@@ -54,6 +54,188 @@ function getSnsClient(): SNSClient {
   return snsClient;
 }
 
+export type TranslationProvider = 'amazon-translate' | 'mymemory-fallback';
+
+const MYMEMORY_API_URL = 'https://api.mymemory.translated.net/get';
+const MYMEMORY_MAX_CHUNK_CHARS = 400;
+const MYMEMORY_TIMEOUT_MS = 8000;
+const MYMEMORY_BATCH_SIZE = 3;
+const TRANSLATION_CACHE_MAX = 200;
+
+const translationCache = new Map<
+  string,
+  { translated_text: string; source_language: string; provider: TranslationProvider }
+>();
+
+function getCachedTranslation(
+  key: string,
+): { translated_text: string; source_language: string; provider: TranslationProvider } | undefined {
+  return translationCache.get(key);
+}
+
+function setCachedTranslation(
+  key: string,
+  value: { translated_text: string; source_language: string; provider: TranslationProvider },
+): void {
+  if (translationCache.size >= TRANSLATION_CACHE_MAX) {
+    const oldestKey = translationCache.keys().next().value;
+    if (oldestKey !== undefined) translationCache.delete(oldestKey);
+  }
+  translationCache.set(key, value);
+}
+
+export function clearTranslationCache(): void {
+  translationCache.clear();
+}
+
+export function splitTextForMyMemory(text: string, maxChars = MYMEMORY_MAX_CHUNK_CHARS): string[] {
+  const normalized = text.trim();
+  if (!normalized) return [];
+  if (normalized.length <= maxChars) return [normalized];
+
+  const chunks: string[] = [];
+  const paragraphs = normalized.split(/\n+/);
+
+  for (const para of paragraphs) {
+    const trimmed = para.trim();
+    if (!trimmed) continue;
+    if (trimmed.length <= maxChars) {
+      chunks.push(trimmed);
+      continue;
+    }
+
+    const sentences = trimmed.split(/(?<=[.!?])\s+/);
+    let current = '';
+    for (const sentence of sentences) {
+      const candidate = current ? `${current} ${sentence}` : sentence;
+      if (candidate.length <= maxChars) {
+        current = candidate;
+      } else {
+        if (current) chunks.push(current);
+        if (sentence.length <= maxChars) {
+          current = sentence;
+        } else {
+          // Hard split very long unbroken sentences on spaces
+          const words = sentence.split(/\s+/);
+          let wordBuf = '';
+          for (const word of words) {
+            const next = wordBuf ? `${wordBuf} ${word}` : word;
+            if (next.length <= maxChars) {
+              wordBuf = next;
+            } else {
+              if (wordBuf) chunks.push(wordBuf);
+              wordBuf = word.length <= maxChars ? word : word.slice(0, maxChars);
+            }
+          }
+          current = wordBuf;
+        }
+      }
+    }
+    if (current) chunks.push(current);
+  }
+
+  return chunks;
+}
+
+async function translateChunkWithMyMemory(
+  chunk: string,
+  source: string,
+  target: string,
+): Promise<string> {
+  const langPair = `${source}|${target}`;
+  const url = new URL(MYMEMORY_API_URL);
+  url.searchParams.set('q', chunk);
+  url.searchParams.set('langpair', langPair);
+  const contactEmail = process.env.TRANSLATE_FALLBACK_EMAIL?.trim();
+  if (contactEmail) {
+    url.searchParams.set('de', contactEmail);
+  }
+
+  const res = await fetch(url.toString(), {
+    method: 'GET',
+    signal: AbortSignal.timeout(MYMEMORY_TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    throw new Error(`MyMemory HTTP ${res.status}`);
+  }
+
+  const data = (await res.json()) as {
+    responseStatus?: number | string;
+    quotaFinished?: boolean;
+    responseData?: { translatedText?: string };
+    responseDetails?: string;
+  };
+  const status = Number(data.responseStatus ?? 0);
+  const translated = data.responseData?.translatedText?.trim();
+
+  if (data.quotaFinished) {
+    throw new Error('MyMemory daily quota exceeded');
+  }
+  if (status !== 200 || !translated || /^MYMEMORY WARNING/i.test(translated)) {
+    throw new Error(data.responseDetails || `MyMemory error status ${status}`);
+  }
+  return translated;
+}
+
+async function translateWithMyMemoryFallback(params: {
+  text: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+}): Promise<{ translated_text: string; source_language: string }> {
+  const source =
+    !params.sourceLanguage || params.sourceLanguage === 'auto'
+      ? 'en'
+      : params.sourceLanguage.toLowerCase();
+  const target = params.targetLanguage.toLowerCase();
+
+  // Preserve paragraph/line structure when translating multi-line diagnosis/markdown
+  const lines = params.text.slice(0, 4500).split('\n');
+  const workItems: Array<{ lineIdx: number; chunks: string[] }> = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    workItems.push({ lineIdx: i, chunks: splitTextForMyMemory(trimmed) });
+  }
+
+  // Flatten chunks for bounded parallel batches
+  const flat: Array<{ lineIdx: number; chunkIdx: number; text: string }> = [];
+  for (const item of workItems) {
+    item.chunks.forEach((chunkText, chunkIdx) => {
+      flat.push({ lineIdx: item.lineIdx, chunkIdx, text: chunkText });
+    });
+  }
+
+  const translatedByLine = new Map<number, string[]>();
+  for (let start = 0; start < flat.length; start += MYMEMORY_BATCH_SIZE) {
+    const batch = flat.slice(start, start + MYMEMORY_BATCH_SIZE);
+    const results = await Promise.all(
+      batch.map((entry) => translateChunkWithMyMemory(entry.text, source, target)),
+    );
+    batch.forEach((entry, offset) => {
+      const bucket = translatedByLine.get(entry.lineIdx) ?? [];
+      bucket[entry.chunkIdx] = results[offset];
+      translatedByLine.set(entry.lineIdx, bucket);
+    });
+  }
+
+  const outLines = lines.map((rawLine, idx) => {
+    const translatedChunks = translatedByLine.get(idx);
+    if (!translatedChunks) return rawLine;
+    // Preserve leading bullet/markdown marker spacing when possible
+    const leadingMatch = rawLine.match(/^(\s*(?:[-*]|\d+\.|#{1,3})\s+)/);
+    const joined = translatedChunks.join(' ').trim();
+    if (leadingMatch && !/^(\s*(?:[-*]|\d+\.|#{1,3})\s+)/.test(joined)) {
+      return `${leadingMatch[1]}${joined.replace(/^[-*]\s*/, '')}`;
+    }
+    return joined;
+  });
+
+  return {
+    translated_text: outLines.join('\n').trim(),
+    source_language: source,
+  };
+}
+
 export async function translateText(params: {
   text: string;
   sourceLanguage?: string;
@@ -62,17 +244,26 @@ export async function translateText(params: {
   translated_text: string;
   source_language: string;
   target_language: string;
-  provider: 'amazon-translate';
+  provider: TranslationProvider;
 }> {
   const source = params.sourceLanguage?.trim() || 'auto';
   const target = params.targetLanguage.trim().toLowerCase();
 
-  if (source === target || target === 'en' && source === 'en') {
+  if (source === target || (target === 'en' && source === 'en')) {
     return {
       translated_text: params.text,
       source_language: source === 'auto' ? 'en' : source,
       target_language: target,
       provider: 'amazon-translate',
+    };
+  }
+
+  const cacheKey = `${source}|${target}|${params.text.slice(0, 9500)}`;
+  const cached = getCachedTranslation(cacheKey);
+  if (cached) {
+    return {
+      ...cached,
+      target_language: target,
     };
   }
 
@@ -89,18 +280,55 @@ export async function translateText(params: {
       throw new Error('Empty response from Amazon Translate');
     }
 
-    return {
+    const result = {
       translated_text: out.TranslatedText,
       source_language: out.SourceLanguageCode ?? source,
       target_language: out.TargetLanguageCode ?? target,
-      provider: 'amazon-translate',
+      provider: 'amazon-translate' as const,
     };
-  } catch (err) {
-    logger.warn({ err, target }, 'Amazon Translate request failed');
-    throw new ServiceUnavailableError(
-      'Translation service is temporarily unavailable. Check AWS Translate IAM permissions and region.',
-      'TRANSLATE_UNAVAILABLE',
+    setCachedTranslation(cacheKey, {
+      translated_text: result.translated_text,
+      source_language: result.source_language,
+      provider: result.provider,
+    });
+    return result;
+  } catch (awsErr) {
+    logger.warn(
+      { err: awsErr, target },
+      'Amazon Translate unavailable; attempting MyMemory fallback',
     );
+    try {
+      const fallback = await translateWithMyMemoryFallback({
+        text: params.text,
+        sourceLanguage: source,
+        targetLanguage: target,
+      });
+      if (!fallback.translated_text) {
+        throw new Error('Empty response from MyMemory fallback');
+      }
+      const result = {
+        translated_text: fallback.translated_text,
+        source_language: fallback.source_language,
+        target_language: target,
+        provider: 'mymemory-fallback' as const,
+      };
+      setCachedTranslation(cacheKey, {
+        translated_text: result.translated_text,
+        source_language: result.source_language,
+        provider: result.provider,
+      });
+      logger.info(
+        { event: 'TRANSLATE_FALLBACK_USED', target, provider: 'mymemory-fallback' },
+        'Served translation via MyMemory fallback',
+      );
+      return result;
+    } catch (fallbackErr) {
+      logger.warn({ err: fallbackErr, target }, 'MyMemory translation fallback also failed');
+      throw new ServiceUnavailableError(
+        'Translation service is temporarily unavailable. Amazon Translate was blocked by account policy and fallback failed.',
+        'TRANSLATE_UNAVAILABLE',
+      );
+    }
   }
 }
 
