@@ -768,8 +768,11 @@ describe('rag-client.service', () => {
     const sent = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
     expect(sent.crop).toBe('maize');
     expect(sent.disease).toBe('common rust');
-    expect(sent.question).toContain('Is this rust?');
+    expect(sent.question).toContain('maize');
+    expect(sent.question).toContain('common rust');
     expect(sent.question).toContain('Can I prevent it with resistant seeds?');
+    expect(sent.question).not.toContain('Previous conversation');
+    expect(sent.question).not.toContain('Helpful advisory context');
     expect(reply).toEqual({
       reply: 'Plant resistant maize varieties and rotate crops.',
       citations: [{ source_title: '[Ethiopian Guidance] Gidi M. 2023, p. 6', source_url: '' }],

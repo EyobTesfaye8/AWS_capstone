@@ -267,24 +267,25 @@ def run_specialist_chat(chat_in: AgentChatInput) -> AgentChatOutput:
     norm_crop = normalize_crop(chat_in.crop)
     norm_disease = normalize_condition(chat_in.disease)
 
+    # Keep the RAG retrieval query concise and anchored on crop/disease when provided —
+    # prepending multi-turn history text drags down cross-encoder reranker scores.
+    rag_parts = []
+    msg_lower = chat_in.message.lower()
+    if norm_crop and norm_crop.lower() not in msg_lower:
+        rag_parts.append(norm_crop)
+    if norm_disease and norm_disease.lower() not in msg_lower:
+        rag_parts.append(norm_disease)
+    rag_prefix = f"{' '.join(rag_parts)}: " if rag_parts else ""
+    rag_question = f"{rag_prefix}{chat_in.message.strip()}"
+
     # 3. Call RAG as a tool for evidence passages
     passages = search_rag_passages(
-        query=chat_in.message,
+        query=rag_question,
         crop=norm_crop,
         condition=norm_disease,
         top_k=chat_in.top_k,
     )
     citations_raw = [{"source_title": p.source_title, "source_url": p.source_url} for p in passages]
-
-    # Fold recent multi-turn history so follow-ups keep conversational memory
-    history_block = ""
-    if chat_in.history:
-        lines = [
-            f"{'Specialist' if t.role == 'user' else 'Assistant'}: {t.content[:300]}"
-            for t in chat_in.history[-6:]
-        ]
-        history_block = "Recent conversation:\n" + "\n".join(lines) + "\n\n"
-    full_question = f"{history_block}Question: {chat_in.message}"
 
     provider = _provider_mode()
     if provider == "bedrock":
@@ -315,7 +316,7 @@ def run_specialist_chat(chat_in: AgentChatInput) -> AgentChatOutput:
     # Default / fallback: call live RAG LLM reasoning endpoint
     try:
         rag_res = query_rag_answer(
-            question=full_question,
+            question=rag_question,
             crop=norm_crop,
             disease=norm_disease,
             top_k=chat_in.top_k,

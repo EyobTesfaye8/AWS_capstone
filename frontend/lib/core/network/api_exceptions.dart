@@ -102,7 +102,7 @@ class ApiException implements Exception {
       case DioExceptionType.connectionError:
         return ApiException(
           message:
-              'Unable to reach the Agri Intelligence server. Check API URL or switch to Demo Mode.',
+              'Unable to reach the Agri Intelligence server. Please check your connection.',
           code: serverCode ?? 'CONNECTION_ERROR',
           statusCode: statusCode,
           details: serverDetails,
@@ -229,6 +229,11 @@ class ApiException implements Exception {
     }
     if (statusCode == 502 || code == 'UPSTREAM_BAD_RESPONSE') {
       return 'An analysis service returned an unexpected response. Please try again later.';
+    }
+    if (code == 'TRANSLATE_UNAVAILABLE') {
+      return (trimmed != null && trimmed.isNotEmpty)
+          ? trimmed
+          : 'Translation service is temporarily unavailable. Check AWS Translate permissions and region.';
     }
     if (statusCode == 503 ||
         code == 'UPSTREAM_UNAVAILABLE' ||

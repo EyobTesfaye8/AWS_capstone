@@ -217,6 +217,42 @@ export async function generateDiagnosis(
   };
 }
 
+export function buildRagFollowUpQuery(
+  crop: string,
+  condition: string,
+  userMessage: string,
+): string {
+  const cleaned = userMessage.trim().replace(/\s+/g, ' ');
+  const lower = cleaned.toLowerCase();
+  const normCrop = crop.trim();
+  const normCondition = condition.trim();
+
+  const parts: string[] = [];
+  if (normCrop && !lower.includes(normCrop.toLowerCase())) {
+    parts.push(normCrop);
+  }
+  if (
+    normCondition &&
+    normCondition.toLowerCase() !== 'unknown condition' &&
+    !lower.includes(normCondition.toLowerCase())
+  ) {
+    parts.push(normCondition);
+  }
+
+  const prefix = parts.length > 0 ? `${parts.join(' ')}: ` : '';
+  const isVagueAction =
+    /\b(next steps?|what (should|can|do) i do|what now|how (do|can) i (treat|fix|manage|handle|control|stop)|treatment|remedy|cure|help|advice|recommend)\b/i.test(
+      cleaned,
+    );
+  const hasDomainTerms = /\b(management|prevention|treatment|control|symptoms|fungicide)\b/i.test(
+    cleaned,
+  );
+  const suffix =
+    isVagueAction && !hasDomainTerms ? ' (management, prevention, treatment)' : '';
+
+  return `${prefix}${cleaned}${suffix}`.trim();
+}
+
 export async function sendFollowUpChat(
   payload: {
     scan_id: string;
@@ -275,7 +311,7 @@ export async function sendFollowUpChat(
     };
   }
 
-  // Fold recent saved chat turns into the question so follow-ups keep multi-turn context.
+  // Fold recent saved chat turns only for the /agent/assess fallback path.
   const recentHistory = payload.history.slice(-6);
   const formattedQuestion =
     recentHistory.length > 0
@@ -289,21 +325,15 @@ export async function sendFollowUpChat(
         ].join('\n')
       : payload.message;
 
-  // Prefer the live RAG LLM endpoint (/api/v1/rag/query) for interactive Q&A because
-  // Agent v1.0.0 /agent/assess currently returns a fixed template instead of answering questions.
+  // Prefer the live RAG LLM endpoint (/api/v1/rag/query) for interactive Q&A.
+  // Keep the retrieval query concise and anchored on crop + disease — verbose
+  // boilerplate or chat history degrades FarmPrint's cross-encoder reranker score.
   if (servicesConfig.rag.isConfigured) {
     try {
-      const ragAnswer = await queryRagLlm(
+      const ragQuery = buildRagFollowUpQuery(crop, condition, payload.message);
+      let ragAnswer = await queryRagLlm(
         {
-          question: [
-            `Helpful advisory context: ${crop} leaf scan flagged as ${condition} (${Math.round(payload.cv_result.confidence * 100)}% confidence).`,
-            payload.scan_context.planting_stage
-              ? `Growth stage: ${payload.scan_context.planting_stage}.`
-              : '',
-            formattedQuestion,
-          ]
-            .filter(Boolean)
-            .join('\n'),
+          question: ragQuery,
           crop,
           disease: condition,
           top_k: 5,
@@ -311,6 +341,35 @@ export async function sendFollowUpChat(
         },
         requestId,
       );
+
+      // If a conversational phrasing still trips the RAG evidence gate, retry once
+      // with a clean disease-scoped advisory query before returning Insufficient Evidence.
+      const isShortOrContextual =
+        payload.message.trim().split(/\s+/).length <= 10 ||
+        /\b(it|this|that|next|step|now|do|treat|fix|help|spray|cure)\b/i.test(payload.message);
+      if (
+        !ragAnswer.evidence_sufficient &&
+        (isShortOrContextual || passages.some((p) => p.relevance_score >= 0.4)) &&
+        condition.toLowerCase() !== 'unknown condition'
+      ) {
+        logger.info(
+          { requestId, ragQuery, crop, condition },
+          'Initial RAG follow-up below threshold; retrying with canonical crop+disease query',
+        );
+        const retryAnswer = await queryRagLlm(
+          {
+            question: `Provide concise symptoms, prevention, and safe management advice for ${condition} on ${crop} in Ethiopia.`,
+            crop,
+            disease: condition,
+            top_k: 5,
+            prioritize_ethiopian: true,
+          },
+          requestId,
+        );
+        if (retryAnswer.evidence_sufficient && retryAnswer.generated_answer) {
+          ragAnswer = retryAnswer;
+        }
+      }
 
       if (ragAnswer.generated_answer) {
         return {
