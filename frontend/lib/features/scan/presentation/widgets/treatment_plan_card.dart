@@ -1,4 +1,3 @@
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:provider/provider.dart';
@@ -24,27 +23,10 @@ class TreatmentPlanCard extends StatefulWidget {
 }
 
 class _TreatmentPlanCardState extends State<TreatmentPlanCard> {
-  final AudioPlayer _audioPlayer = AudioPlayer();
   String? _amharicSummary;
   bool _showAmharic = false;
   bool _translating = false;
-  bool _speaking = false;
-  bool _loadingAudio = false;
   String? _statusMsg;
-
-  @override
-  void initState() {
-    super.initState();
-    _audioPlayer.onPlayerComplete.listen((_) {
-      if (mounted) setState(() => _speaking = false);
-    });
-  }
-
-  @override
-  void dispose() {
-    _audioPlayer.dispose();
-    super.dispose();
-  }
 
   Future<void> _toggleTranslate() async {
     if (_showAmharic) {
@@ -97,51 +79,6 @@ class _TreatmentPlanCardState extends State<TreatmentPlanCard> {
     }
   }
 
-  Future<void> _toggleSpeak(String langCode) async {
-    if (_speaking) {
-      await _audioPlayer.stop();
-      if (mounted) setState(() => _speaking = false);
-      return;
-    }
-
-    if (_showAmharic) {
-      setState(() {
-        _statusMsg = AppStrings.t('polly_no_amharic', langCode);
-      });
-      return;
-    }
-
-    LocalizationService? service;
-    try {
-      service = context.read<LocalizationService>();
-    } catch (_) {
-      service = null;
-    }
-    if (service == null) return;
-
-    setState(() {
-      _loadingAudio = true;
-      _statusMsg = null;
-    });
-    try {
-      final speechText = [
-        widget.plan.diagnosisSummary,
-        ...widget.plan.treatmentSteps,
-      ].join('. ');
-      final mp3Bytes = await service.synthesizeSpeech(
-        text: speechText,
-        language: 'en',
-      );
-      await _audioPlayer.play(BytesSource(mp3Bytes, mimeType: 'audio/mpeg'));
-      if (mounted) setState(() => _speaking = true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _statusMsg = 'Amazon Polly unavailable: $e');
-    } finally {
-      if (mounted) setState(() => _loadingAudio = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final plan = widget.plan;
@@ -150,8 +87,9 @@ class _TreatmentPlanCardState extends State<TreatmentPlanCard> {
       langCode = context.watch<SettingsProvider>().languageCode;
     } catch (_) {}
 
-    final displayedSummary =
-        (_showAmharic && _amharicSummary != null) ? _amharicSummary! : plan.diagnosisSummary;
+    final displayedSummary = (_showAmharic && _amharicSummary != null)
+        ? _amharicSummary!
+        : plan.diagnosisSummary;
 
     return Container(
       width: double.infinity,
@@ -164,11 +102,11 @@ class _TreatmentPlanCardState extends State<TreatmentPlanCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          const Row(
             children: [
-              const Icon(Icons.healing_outlined, color: AppColors.primary, size: 20),
-              const SizedBox(width: 8),
-              const Expanded(
+              Icon(Icons.healing_outlined, color: AppColors.primary, size: 20),
+              SizedBox(width: 8),
+              Expanded(
                 child: Text(
                   'Guidance & next steps',
                   style: TextStyle(
@@ -182,65 +120,40 @@ class _TreatmentPlanCardState extends State<TreatmentPlanCard> {
           ),
           if (plan.diagnosisSummary.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                ActionChip(
-                  avatar: _translating
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.translate_rounded, size: 15, color: AppColors.primary),
-                  label: Text(
-                    _showAmharic
-                        ? AppStrings.t('diag_show_en', langCode)
-                        : AppStrings.t('diag_translate_am', langCode),
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
+            ActionChip(
+              avatar: _translating
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(
+                      Icons.translate_rounded,
+                      size: 15,
                       color: AppColors.primary,
                     ),
-                  ),
-                  backgroundColor: AppColors.softGreen,
-                  side: BorderSide.none,
-                  onPressed: _translating ? null : _toggleTranslate,
+              label: Text(
+                _showAmharic
+                    ? AppStrings.t('diag_show_en', langCode)
+                    : AppStrings.t('diag_translate_am', langCode),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.primary,
                 ),
-                ActionChip(
-                  avatar: _loadingAudio
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Icon(
-                          _speaking ? Icons.stop_rounded : Icons.volume_up_rounded,
-                          size: 16,
-                          color: AppColors.primary,
-                        ),
-                  label: Text(
-                    _speaking
-                        ? AppStrings.t('diag_stop_audio', langCode)
-                        : AppStrings.t('diag_listen', langCode),
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                  backgroundColor: AppColors.softGreen,
-                  side: BorderSide.none,
-                  onPressed: _loadingAudio ? null : () => _toggleSpeak(langCode),
-                ),
-              ],
+              ),
+              backgroundColor: AppColors.softGreen,
+              side: BorderSide.none,
+              onPressed: _translating ? null : _toggleTranslate,
             ),
             if (_statusMsg != null) ...[
               const SizedBox(height: 6),
               Text(
                 _statusMsg!,
-                style: const TextStyle(fontSize: 11.5, color: AppColors.warningFg),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.warningFg,
+                ),
               ),
             ],
             const SizedBox(height: 10),

@@ -1,4 +1,3 @@
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:provider/provider.dart';
@@ -40,19 +39,10 @@ class ChatBubble extends StatefulWidget {
 }
 
 class _ChatBubbleState extends State<ChatBubble> {
-  AudioPlayer? _audioPlayer;
   String? _amharicText;
   bool _showAmharic = false;
   bool _translating = false;
-  bool _speaking = false;
-  bool _loadingAudio = false;
   String? _statusMsg;
-
-  @override
-  void dispose() {
-    _audioPlayer?.dispose();
-    super.dispose();
-  }
 
   Future<void> _toggleTranslate() async {
     if (_showAmharic) {
@@ -100,48 +90,6 @@ class _ChatBubbleState extends State<ChatBubble> {
     }
   }
 
-  Future<void> _toggleSpeak(String langCode) async {
-    if (_speaking && _audioPlayer != null) {
-      await _audioPlayer!.stop();
-      if (mounted) setState(() => _speaking = false);
-      return;
-    }
-    if (_showAmharic) {
-      setState(() => _statusMsg = AppStrings.t('polly_no_amharic', langCode));
-      return;
-    }
-
-    LocalizationService? service;
-    try {
-      service = context.read<LocalizationService>();
-    } catch (_) {
-      service = null;
-    }
-    if (service == null) return;
-
-    setState(() {
-      _loadingAudio = true;
-      _statusMsg = null;
-    });
-    try {
-      _audioPlayer ??= AudioPlayer()
-        ..onPlayerComplete.listen((_) {
-          if (mounted) setState(() => _speaking = false);
-        });
-      final mp3Bytes = await service.synthesizeSpeech(
-        text: widget.message.messageText,
-        language: 'en',
-      );
-      await _audioPlayer!.play(BytesSource(mp3Bytes, mimeType: 'audio/mpeg'));
-      if (mounted) setState(() => _speaking = true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _statusMsg = 'Polly error: $e');
-    } finally {
-      if (mounted) setState(() => _loadingAudio = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final message = widget.message;
@@ -152,8 +100,9 @@ class _ChatBubbleState extends State<ChatBubble> {
     } catch (_) {}
 
     final uniqueCitations = _dedupeCitations(message.citations);
-    final displayedText =
-        (_showAmharic && _amharicText != null) ? _amharicText! : message.messageText;
+    final displayedText = (_showAmharic && _amharicText != null)
+        ? _amharicText!
+        : message.messageText;
 
     final bg = isUser
         ? AppColors.primary
@@ -250,83 +199,54 @@ class _ChatBubbleState extends State<ChatBubble> {
                 ),
               if (!isUser && !message.isRefusal) ...[
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    InkWell(
-                      onTap: _translating ? null : _toggleTranslate,
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _translating
-                                ? const SizedBox(
-                                    width: 12,
-                                    height: 12,
-                                    child: CircularProgressIndicator(strokeWidth: 1.8),
-                                  )
-                                : const Icon(Icons.translate_rounded,
-                                    size: 13, color: AppColors.primary),
-                            const SizedBox(width: 4),
-                            Text(
-                              _showAmharic
-                                  ? AppStrings.t('diag_show_en', langCode)
-                                  : 'አማርኛ',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                InkWell(
+                  onTap: _translating ? null : _toggleTranslate,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _translating
+                            ? const SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.8,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.translate_rounded,
+                                size: 13,
                                 color: AppColors.primary,
                               ),
-                            ),
-                          ],
+                        const SizedBox(width: 4),
+                        Text(
+                          _showAmharic
+                              ? AppStrings.t('diag_show_en', langCode)
+                              : 'አማርኛ',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                    InkWell(
-                      onTap: _loadingAudio ? null : () => _toggleSpeak(langCode),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _loadingAudio
-                                ? const SizedBox(
-                                    width: 12,
-                                    height: 12,
-                                    child: CircularProgressIndicator(strokeWidth: 1.8),
-                                  )
-                                : Icon(
-                                    _speaking ? Icons.stop_rounded : Icons.volume_up_rounded,
-                                    size: 14,
-                                    color: AppColors.primary,
-                                  ),
-                            const SizedBox(width: 4),
-                            Text(
-                              _speaking
-                                  ? AppStrings.t('diag_stop_audio', langCode)
-                                  : 'Polly',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
               if (_statusMsg != null) ...[
                 const SizedBox(height: 4),
                 Text(
                   _statusMsg!,
-                  style: const TextStyle(fontSize: 10.5, color: AppColors.warningFg),
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.warningFg,
+                  ),
                 ),
               ],
               if (uniqueCitations.isNotEmpty) ...[

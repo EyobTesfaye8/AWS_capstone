@@ -1,31 +1,23 @@
-import { PollyClient, SynthesizeSpeechCommand } from '@aws-sdk/client-polly';
 import { PublishCommand, SNSClient } from '@aws-sdk/client-sns';
 import { TranslateClient, TranslateTextCommand } from '@aws-sdk/client-translate';
 import { env, isTestingValue } from '../config/env';
-import { ServiceUnavailableError, UnprocessableEntityError } from '../utils/errors.util';
+import { ServiceUnavailableError } from '../utils/errors.util';
 import { logger } from '../utils/logger.util';
 
 export interface SupportedLanguage {
   code: string;
   label: string;
   native_label: string;
-  tts_supported: boolean;
 }
 
 export const SUPPORTED_LANGUAGES: SupportedLanguage[] = [
-  { code: 'en', label: 'English', native_label: 'English', tts_supported: true },
-  { code: 'am', label: 'Amharic', native_label: 'አማርኛ', tts_supported: false },
-  { code: 'so', label: 'Somali', native_label: 'Soomaali', tts_supported: false },
-  { code: 'sw', label: 'Swahili', native_label: 'Kiswahili', tts_supported: false },
-  { code: 'ar', label: 'Arabic', native_label: 'العربية', tts_supported: true },
-  { code: 'fr', label: 'French', native_label: 'Français', tts_supported: true },
+  { code: 'en', label: 'English', native_label: 'English' },
+  { code: 'am', label: 'Amharic', native_label: 'አማርኛ' },
+  { code: 'so', label: 'Somali', native_label: 'Soomaali' },
+  { code: 'sw', label: 'Swahili', native_label: 'Kiswahili' },
+  { code: 'ar', label: 'Arabic', native_label: 'العربية' },
+  { code: 'fr', label: 'French', native_label: 'Français' },
 ];
-
-const POLLY_VOICES: Record<string, { voiceId: 'Joanna' | 'Zeina' | 'Lea'; engine: 'neural' | 'standard' }> = {
-  en: { voiceId: 'Joanna', engine: 'neural' },
-  ar: { voiceId: 'Zeina', engine: 'standard' },
-  fr: { voiceId: 'Lea', engine: 'neural' },
-};
 
 function getAwsClientConfig(): {
   region: string;
@@ -46,7 +38,6 @@ function getAwsClientConfig(): {
 }
 
 let translateClient: TranslateClient | null = null;
-let pollyClient: PollyClient | null = null;
 let snsClient: SNSClient | null = null;
 
 function getTranslateClient(): TranslateClient {
@@ -54,13 +45,6 @@ function getTranslateClient(): TranslateClient {
     translateClient = new TranslateClient(getAwsClientConfig());
   }
   return translateClient;
-}
-
-function getPollyClient(): PollyClient {
-  if (!pollyClient) {
-    pollyClient = new PollyClient(getAwsClientConfig());
-  }
-  return pollyClient;
 }
 
 function getSnsClient(): SNSClient {
@@ -116,49 +100,6 @@ export async function translateText(params: {
     throw new ServiceUnavailableError(
       'Translation service is temporarily unavailable. Check AWS Translate IAM permissions and region.',
       'TRANSLATE_UNAVAILABLE',
-    );
-  }
-}
-
-export async function synthesizeSpeech(params: {
-  text: string;
-  language: string;
-}): Promise<{ audioBuffer: Buffer; contentType: string; voiceId: string }> {
-  const lang = params.language.trim().toLowerCase();
-  const voice = POLLY_VOICES[lang];
-  if (!voice) {
-    throw new UnprocessableEntityError(
-      `Amazon Polly text-to-speech is not currently supported for language "${lang}". Supported voices: ${Object.keys(POLLY_VOICES).join(', ')}.`,
-      'TTS_LANGUAGE_UNSUPPORTED',
-    );
-  }
-
-  try {
-    const out = await getPollyClient().send(
-      new SynthesizeSpeechCommand({
-        Text: params.text.slice(0, 2900),
-        OutputFormat: 'mp3',
-        VoiceId: voice.voiceId,
-        Engine: voice.engine,
-      }),
-    );
-
-    if (!out.AudioStream) {
-      throw new Error('Empty audio stream from Amazon Polly');
-    }
-
-    const bytes = await out.AudioStream.transformToByteArray();
-    return {
-      audioBuffer: Buffer.from(bytes),
-      contentType: out.ContentType ?? 'audio/mpeg',
-      voiceId: voice.voiceId,
-    };
-  } catch (err) {
-    if (err instanceof UnprocessableEntityError) throw err;
-    logger.warn({ err, lang }, 'Amazon Polly request failed');
-    throw new ServiceUnavailableError(
-      'Speech synthesis service is temporarily unavailable. Check AWS Polly IAM permissions and region.',
-      'POLLY_UNAVAILABLE',
     );
   }
 }
