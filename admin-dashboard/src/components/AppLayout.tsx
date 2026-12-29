@@ -1,5 +1,6 @@
 import {
   Activity,
+  BarChart3,
   ChevronLeft,
   ChevronRight,
   Database,
@@ -11,6 +12,7 @@ import {
   Menu,
   Settings,
   Sprout,
+  Users,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -19,15 +21,17 @@ import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { FarmPrintLogo } from './Logo';
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+const ADMIN_NAV_ITEMS = [
+  { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/outbreaks', label: 'Outbreak Map & Analytics', icon: BarChart3 },
+  { to: '/users', label: 'Specialist Users', icon: Users },
   { to: '/upload', label: 'Upload Documents', icon: FileUp },
   { to: '/documents', label: 'Document Library', icon: FolderOpen },
   { to: '/crops', label: 'Crop Categories', icon: Sprout },
   { to: '/pipeline', label: 'Processing Pipeline', icon: Activity },
   { to: '/vector-db', label: 'Vector Database', icon: Database },
   { to: '/rag-testing', label: 'RAG Testing', icon: FlaskConical },
-  { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/settings', label: 'RAG & API Settings', icon: Settings },
 ];
 
 const ROUTE_TITLES: Record<string, { title: string; subtitle: string }> = {
@@ -54,6 +58,14 @@ const ROUTE_TITLES: Record<string, { title: string; subtitle: string }> = {
   '/vector-db': {
     title: 'Vector Database',
     subtitle: 'Inspect ChromaDB collections, embedding models, and stored document chunks',
+  },
+  '/outbreaks': {
+    title: 'Outbreak Map & Analytics',
+    subtitle: 'Ethiopia disease hotspot map, frequency charts, weather-driven risk alerts, and regional summaries',
+  },
+  '/users': {
+    title: 'Specialist & User Management',
+    subtitle: 'Create and manage Agricultural Specialist (agronomist) accounts for the separate Specialist Portal',
   },
   '/rag-testing': {
     title: 'RAG Testing Interface',
@@ -82,7 +94,7 @@ export function AppLayout() {
 
   const renderNavLinks = (isCollapsed: boolean) => (
     <nav className="flex-1 space-y-1 px-3 py-4 overflow-y-auto">
-      {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+      {ADMIN_NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
         <NavLink
           key={to}
           to={to}

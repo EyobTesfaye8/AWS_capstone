@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     app_port: int = 8000
     log_level: str = "INFO"
 
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:3000"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:3000,https://farmplantadmin.vercel.app"
 
     # Metadata database (PostgreSQL in prod, SQLite default for local development)
     database_url: str = "sqlite:///./storage/metadata.db"
@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     # Upload limits & categories
     max_upload_size_mb: int = 50
     max_image_upload_size_mb: int = 10
-    allowed_crops: str = "tomato,maize,potato,pepper,apple"
+    allowed_crops: str = "tomato,maize,potato,pepper,apple,bean,coffee,wheat,general"
 
     # Chunking defaults
     chunk_size: int = 1000
