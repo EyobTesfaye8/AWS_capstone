@@ -781,6 +781,25 @@ describe('rag-client.service', () => {
     });
   });
 
+  it('disambiguates non-maize rust labels for RAG without altering maize common rust', async () => {
+    const { disambiguateNonMaizeRust } = await import('../../src/services/rag-client.service');
+    expect(disambiguateNonMaizeRust('Which coffee genotypes resist leaf rust?', 'coffee')).toBe(
+      'Which coffee genotypes resist Hemileia vastatrix (CLR)?',
+    );
+    expect(disambiguateNonMaizeRust('wheat stripe rust control', 'wheat')).toBe(
+      'Puccinia striiformis (YR) control',
+    );
+    expect(disambiguateNonMaizeRust('bean rust symptoms', 'bean')).toBe(
+      'Uromyces appendiculatus symptoms',
+    );
+    expect(disambiguateNonMaizeRust('cedar apple rust', 'apple')).toBe(
+      'Gymnosporangium juniperi-virginianae',
+    );
+    expect(disambiguateNonMaizeRust('common rust on maize', 'maize')).toBe(
+      'common rust on maize',
+    );
+  });
+
   it('deduplicates RAG citations that differ only by chunk/page suffix', async () => {
     mockServicesState.rag.isConfigured = true;
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(

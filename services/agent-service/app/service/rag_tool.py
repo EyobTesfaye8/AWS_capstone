@@ -99,6 +99,24 @@ def search_rag_passages(
     return passages
 
 
+def _disambiguate_non_maize_rust(text: str, crop: Optional[str]) -> str:
+    """Work around FarmPrint RAG mapping bare 'rust' to maize 'common rust'."""
+    import re
+
+    norm = (crop or "").strip().lower()
+    if not norm or norm in ("maize", "corn"):
+        return text
+    if norm == "coffee":
+        return re.sub(r"\b(?:coffee\s+)?leaf\s+rust\b|\brust\b", "Hemileia vastatrix (CLR)", text, flags=re.I)
+    if norm == "wheat":
+        return re.sub(r"\b(?:wheat\s+)?(?:stripe|yellow)\s+rust\b", "Puccinia striiformis (YR)", text, flags=re.I)
+    if norm == "bean":
+        return re.sub(r"\b(?:common\s+)?bean\s+rust\b|\brust\b", "Uromyces appendiculatus", text, flags=re.I)
+    if norm == "apple":
+        return re.sub(r"\bcedar[\s-]+apple\s+rust\b", "Gymnosporangium juniperi-virginianae", text, flags=re.I)
+    return text
+
+
 def query_rag_answer(
     question: str,
     crop: Optional[str] = None,
@@ -108,18 +126,19 @@ def query_rag_answer(
 ) -> dict:
     """Tool 2: Query FarmPrint RAG LLM (/api/v1/rag/query) for grounded reasoning."""
     base = _rag_base_url()
+    norm_crop = normalize_crop(crop)
+    norm_disease = normalize_condition(disease)
+    safe_q = _disambiguate_non_maize_rust(question.strip(), norm_crop)
     payload: dict = {
-        "question": question.strip()[:1480],
+        "question": safe_q[:1480],
         "top_k": max(1, min(top_k, 10)),
         "include_images": False,
         "prioritize_ethiopian": prioritize_ethiopian,
     }
-    norm_crop = normalize_crop(crop)
-    norm_disease = normalize_condition(disease)
     if norm_crop:
         payload["crop"] = norm_crop
     if norm_disease:
-        payload["disease"] = norm_disease
+        payload["disease"] = _disambiguate_non_maize_rust(norm_disease, norm_crop)
 
     import httpx
     with httpx.Client(timeout=max(_rag_timeout(), 40.0)) as client:

@@ -157,6 +157,29 @@ export async function tryRetrievePassagesForAgent(
   }
 }
 
+// Member 2's live FarmPrint RAG maps any bare "rust" phrase to maize "common rust".
+// Disambiguate non-maize rust queries with scientific names before calling /api/v1/rag/query.
+export function disambiguateNonMaizeRust(
+  text: string,
+  crop?: string | null,
+): string {
+  const norm = crop?.trim().toLowerCase();
+  if (!norm || norm === 'maize' || norm === 'corn') return text;
+  if (norm === 'coffee') {
+    return text.replace(/\b(?:coffee\s+)?leaf\s+rust\b|\brust\b/gi, 'Hemileia vastatrix (CLR)');
+  }
+  if (norm === 'wheat') {
+    return text.replace(/\b(?:wheat\s+)?(?:stripe|yellow)\s+rust\b/gi, 'Puccinia striiformis (YR)');
+  }
+  if (norm === 'bean') {
+    return text.replace(/\b(?:common\s+)?bean\s+rust\b|\brust\b/gi, 'Uromyces appendiculatus');
+  }
+  if (norm === 'apple') {
+    return text.replace(/\bcedar[\s-]+apple\s+rust\b/gi, 'Gymnosporangium juniperi-virginianae');
+  }
+  return text;
+}
+
 export async function queryRagLlm(
   params: {
     question: string;
@@ -170,11 +193,15 @@ export async function queryRagLlm(
   assertRagConfigured();
 
   const normalizedCrop = normalizeCropForRag(params.crop);
-  const normalizedDisease = normalizeConditionLabel(params.disease);
+  const rawDisease = normalizeConditionLabel(params.disease);
+  const safeQuestion = disambiguateNonMaizeRust(params.question.trim(), normalizedCrop);
+  const safeDisease = rawDisease
+    ? disambiguateNonMaizeRust(rawDisease, normalizedCrop)
+    : undefined;
   const body = {
-    question: params.question.trim().slice(0, 1480),
+    question: safeQuestion.slice(0, 1480),
     crop: normalizedCrop ?? null,
-    disease: normalizedDisease ?? null,
+    disease: safeDisease ?? null,
     top_k: params.top_k ?? 5,
     include_images: false,
     prioritize_ethiopian: params.prioritize_ethiopian ?? true,
