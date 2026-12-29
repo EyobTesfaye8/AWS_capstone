@@ -91,7 +91,7 @@ describe('env parsing', () => {
     expect(resolveStorageConfig(parsed).isConfigured).toBe(false);
   });
 
-  it('accepts valid production configuration with Cloudflare R2 alone', () => {
+  it('accepts valid production configuration with Cloudflare R2 alone and open CORS', () => {
     const parsed = parseEnv({
       NODE_ENV: 'production',
       DATABASE_URL: 'postgres://user:pass@rds:5432/agri',
@@ -103,9 +103,11 @@ describe('env parsing', () => {
       CV_SERVICE_URL: 'http://cv:8001',
       AGENT_SERVICE_URL: 'http://agent:8003',
       RAG_SERVICE_URL: 'http://rag:8002',
-      CORS_ORIGINS: 'https://app.example.com',
     });
     expect(parsed.STORAGE_PROVIDER).toBe('r2');
+    expect(parsed.CORS_ORIGINS).toEqual([]);
+    expect(parsed.WEATHER_TIMEOUT_MS).toBe(10000);
+    expect(parsed.HEALTH_PROBE_TIMEOUT_MS).toBe(5000);
   });
 
   it('rejects production when neither AWS nor Cloudflare R2 is configured', () => {

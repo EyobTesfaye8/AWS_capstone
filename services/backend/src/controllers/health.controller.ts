@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { env } from '../config/env';
 import { servicesConfig } from '../config/services';
 import { checkDatabaseHealth } from '../db/pool';
 import { fetchWithTimeout } from '../utils/http-client.util';
@@ -17,7 +18,7 @@ export async function probeHttpDependency(
   try {
     const res = await fetchWithTimeout(`${baseUrl}/health`, {
       method: 'GET',
-      timeoutMs: 2000,
+      timeoutMs: env.HEALTH_PROBE_TIMEOUT_MS,
       serviceName,
     });
     if (!res.ok) {

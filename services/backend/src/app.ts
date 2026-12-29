@@ -26,7 +26,8 @@ export function createApp(): Application {
           callback(null, true);
           return;
         }
-        if (env.NODE_ENV !== 'production' && env.CORS_ORIGINS.length === 0) {
+        // When CORS_ORIGINS is empty, allow all origins (restrict anytime by setting CORS_ORIGINS)
+        if (env.CORS_ORIGINS.length === 0) {
           callback(null, true);
           return;
         }

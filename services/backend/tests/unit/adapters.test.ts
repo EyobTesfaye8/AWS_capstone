@@ -29,6 +29,7 @@ const { mockS3Send, mockGetSignedUrl, mockS3State, mockServicesState } = vi.hois
     rag: {
       name: 'rag-service',
       baseUrl: 'http://rag.local:8002',
+      apiKey: '',
       timeoutMs: 1000,
       ingestTimeoutMs: 2000,
       isConfigured: false,
@@ -102,6 +103,7 @@ beforeEach(() => {
   mockServicesState.cv.apiKey = '';
   mockServicesState.agent.isConfigured = false;
   mockServicesState.rag.isConfigured = false;
+  mockServicesState.rag.apiKey = '';
   mockS3Send.mockReset();
   mockGetSignedUrl.mockReset();
 });

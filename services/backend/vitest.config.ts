@@ -21,6 +21,7 @@ export default defineConfig({
       CV_API_KEY: '',
       AGENT_SERVICE_URL: 'testing',
       RAG_SERVICE_URL: 'testing',
+      RAG_API_KEY: '',
     },
   },
 });
