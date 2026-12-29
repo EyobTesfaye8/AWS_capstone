@@ -2,7 +2,6 @@
 
 import os
 from typing import Optional
-import httpx
 
 from app.schemas.rag_input import Passage
 
@@ -62,6 +61,7 @@ def search_rag_passages(
         params["condition"] = norm_cond
 
     try:
+        import httpx
         with httpx.Client(timeout=_rag_timeout()) as client:
             resp = client.get(f"{base}/protocols", params=params)
             resp.raise_for_status()
@@ -121,6 +121,7 @@ def query_rag_answer(
     if norm_disease:
         payload["disease"] = norm_disease
 
+    import httpx
     with httpx.Client(timeout=max(_rag_timeout(), 40.0)) as client:
         resp = client.post(f"{base}/api/v1/rag/query", json=payload)
         resp.raise_for_status()
