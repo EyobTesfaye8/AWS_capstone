@@ -1,17 +1,109 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:provider/provider.dart';
 
+import '../../../../core/localization/app_strings.dart';
+import '../../../../core/services/localization_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
+import '../../../scan/data/models/citation_model.dart';
+import '../../../settings/presentation/providers/settings_provider.dart';
 import '../../data/models/chat_message_model.dart';
 
-class ChatBubble extends StatelessWidget {
+List<CitationModel> _dedupeCitations(List<CitationModel> raw) {
+  final seen = <String>{};
+  final result = <CitationModel>[];
+  for (final c in raw) {
+    final shortTitle = c.sourceTitle
+        .replaceAll(RegExp(r'\s+[—–-]\s+[^—–-]+,\s*p\.\s*\d+$'), '')
+        .trim();
+    final key = (shortTitle.isNotEmpty ? shortTitle : c.sourceTitle)
+        .toLowerCase();
+    if (key.isEmpty || seen.contains(key)) continue;
+    seen.add(key);
+    result.add(CitationModel(
+      sourceTitle: shortTitle.isNotEmpty ? shortTitle : c.sourceTitle,
+      sourceUrl: c.sourceUrl,
+    ));
+  }
+  return result;
+}
+
+class ChatBubble extends StatefulWidget {
   const ChatBubble({super.key, required this.message});
 
   final ChatMessageModel message;
 
   @override
+  State<ChatBubble> createState() => _ChatBubbleState();
+}
+
+class _ChatBubbleState extends State<ChatBubble> {
+  String? _amharicText;
+  bool _showAmharic = false;
+  bool _translating = false;
+  String? _statusMsg;
+
+  Future<void> _toggleTranslate() async {
+    if (_showAmharic) {
+      setState(() {
+        _showAmharic = false;
+        _statusMsg = null;
+      });
+      return;
+    }
+    if (_amharicText != null) {
+      setState(() {
+        _showAmharic = true;
+        _statusMsg = null;
+      });
+      return;
+    }
+
+    LocalizationService? service;
+    try {
+      service = context.read<LocalizationService>();
+    } catch (_) {
+      service = null;
+    }
+    if (service == null) return;
+
+    setState(() {
+      _translating = true;
+      _statusMsg = null;
+    });
+    try {
+      final translated = await service.translateText(
+        text: widget.message.messageText,
+        targetLanguage: 'am',
+      );
+      if (!mounted) return;
+      setState(() {
+        _amharicText = translated;
+        _showAmharic = true;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _statusMsg = 'Translate error: $e');
+    } finally {
+      if (mounted) setState(() => _translating = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final message = widget.message;
     final isUser = message.isUser;
+    String langCode = 'en';
+    try {
+      langCode = context.watch<SettingsProvider>().languageCode;
+    } catch (_) {}
+
+    final uniqueCitations = _dedupeCitations(message.citations);
+    final displayedText = (_showAmharic && _amharicText != null)
+        ? _amharicText!
+        : message.messageText;
+
     final bg = isUser
         ? AppColors.primary
         : (message.isRefusal ? AppColors.warningBg : AppColors.surface);
@@ -30,7 +122,7 @@ class ChatBubble extends StatelessWidget {
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * 0.8,
+          maxWidth: MediaQuery.sizeOf(context).width * 0.84,
         ),
         child: Container(
           margin: const EdgeInsets.only(bottom: 10),
@@ -70,20 +162,99 @@ class ChatBubble extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
               ],
-              Text(
-                message.messageText,
-                style: TextStyle(
-                  color: fg,
-                  fontSize: 13.5,
-                  height: 1.4,
+              if (isUser)
+                Text(
+                  displayedText,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 13.5,
+                    height: 1.4,
+                  ),
+                )
+              else
+                MarkdownBody(
+                  data: displayedText,
+                  selectable: true,
+                  styleSheet: MarkdownStyleSheet(
+                    p: TextStyle(color: fg, fontSize: 13.5, height: 1.45),
+                    h3: TextStyle(
+                      color: fg,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      height: 1.4,
+                    ),
+                    h2: TextStyle(
+                      color: fg,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      height: 1.4,
+                    ),
+                    strong: TextStyle(
+                      color: fg,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    listBullet: TextStyle(color: fg, fontSize: 13.5),
+                    blockSpacing: 6,
+                  ),
                 ),
-              ),
-              if (message.citations.isNotEmpty) ...[
+              if (!isUser && !message.isRefusal) ...[
+                const SizedBox(height: 8),
+                InkWell(
+                  onTap: _translating ? null : _toggleTranslate,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _translating
+                            ? const SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.8,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.translate_rounded,
+                                size: 13,
+                                color: AppColors.primary,
+                              ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _showAmharic
+                              ? AppStrings.t('diag_show_en', langCode)
+                              : 'አማርኛ',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              if (_statusMsg != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  _statusMsg!,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.warningFg,
+                  ),
+                ),
+              ],
+              if (uniqueCitations.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
-                  children: message.citations.map((c) {
+                  children: uniqueCitations.map((c) {
                     return ActionChip(
                       visualDensity: VisualDensity.compact,
                       backgroundColor: AppColors.softGreen,

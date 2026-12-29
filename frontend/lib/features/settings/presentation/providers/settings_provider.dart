@@ -8,12 +8,15 @@ class SettingsProvider extends ChangeNotifier {
   bool _outbreakAlertsEnabled = true;
   bool _weatherAlertsEnabled = true;
   String _temperatureUnit = 'C';
+  String _languageCode = 'en';
   String _apiBaseUrl = '';
 
   bool get notificationsEnabled => _notificationsEnabled;
   bool get outbreakAlertsEnabled => _outbreakAlertsEnabled;
   bool get weatherAlertsEnabled => _weatherAlertsEnabled;
   String get temperatureUnit => _temperatureUnit;
+  String get languageCode => _languageCode;
+  bool get isAmharic => _languageCode == 'am';
   String get apiBaseUrl => _apiBaseUrl;
 
   Future<void> load(String defaultBaseUrl) async {
@@ -28,6 +31,7 @@ class SettingsProvider extends ChangeNotifier {
           prefs.getBool(AppConstants.prefWeatherAlertsEnabled) ?? true;
       _temperatureUnit =
           prefs.getString(AppConstants.prefTemperatureUnit) ?? 'C';
+      _languageCode = prefs.getString('app_language_code') ?? 'en';
       final savedUrl = prefs.getString(AppConstants.prefApiBaseUrl);
       if (savedUrl != null && savedUrl.trim().isNotEmpty) {
         _apiBaseUrl = savedUrl.trim();
@@ -62,6 +66,17 @@ class SettingsProvider extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(AppConstants.prefTemperatureUnit, unit);
+    } catch (_) {}
+  }
+
+  Future<void> setLanguageCode(String code) async {
+    final normalized = code == 'am' ? 'am' : 'en';
+    if (_languageCode == normalized) return;
+    _languageCode = normalized;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('app_language_code', normalized);
     } catch (_) {}
   }
 

@@ -39,10 +39,8 @@ class AuthProvider extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       _onboardingCompleted = prefs.getBool(AppConstants.prefOnboardingDone) ?? false;
-      final savedDemo = prefs.getBool(AppConstants.prefDemoMode);
-      if (savedDemo != null) {
-        config.demoMode = savedDemo;
-      }
+      // Always boot into live backend mode (ignore legacy saved demo toggle).
+      config.demoMode = false;
       final savedUrl = prefs.getString(AppConstants.prefApiBaseUrl);
       if (savedUrl != null && savedUrl.trim().isNotEmpty) {
         repository.apiClient.updateBaseUrl(savedUrl.trim());

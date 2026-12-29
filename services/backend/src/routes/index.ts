@@ -4,6 +4,7 @@ import authRouter from './auth.routes';
 import chatRouter from './chat.routes';
 import farmsRouter from './farms.routes';
 import knowledgeRouter from './knowledge.routes';
+import localizeRouter from './localize.routes';
 import scansRouter, { farmScansRouter } from './scans.routes';
 import triageRouter from './triage.routes';
 import usersRouter from './users.routes';
@@ -19,5 +20,6 @@ apiRouter.use('/scans', scansRouter);
 apiRouter.use('/triage', triageRouter);
 apiRouter.use('/analytics', analyticsRouter);
 apiRouter.use('/knowledge', knowledgeRouter);
+apiRouter.use('/localize', localizeRouter);
 
 export default apiRouter;

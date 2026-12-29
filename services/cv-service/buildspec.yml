@@ -1,0 +1,29 @@
+version: 0.2
+
+# Builds services/cv-service/Dockerfile.aws directly in AWS CodeBuild and pushes to Amazon ECR
+# (No local Docker Desktop needed!)
+# Required CodeBuild environment variables:
+#   AWS_DEFAULT_REGION  (e.g. us-east-1)
+#   AWS_ACCOUNT_ID      (your 12-digit AWS account ID)
+#   IMAGE_REPO_NAME     (e.g. agri-cv-service)
+#   IMAGE_TAG           (e.g. v4-convnext)
+
+phases:
+  pre_build:
+    commands:
+      - echo Logging in to Amazon ECR...
+      - ECR_URI="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com"
+      - aws ecr get-login-password --region "${AWS_DEFAULT_REGION}" | docker login --username AWS --password-stdin "${ECR_URI}"
+      - REPO_URI="${ECR_URI}/${IMAGE_REPO_NAME}"
+  build:
+    commands:
+      - echo Building Docker image from services/cv-service/Dockerfile.aws...
+      - docker build -f services/cv-service/Dockerfile.aws -t "${IMAGE_REPO_NAME}:${IMAGE_TAG}" services/cv-service
+      - docker tag "${IMAGE_REPO_NAME}:${IMAGE_TAG}" "${REPO_URI}:${IMAGE_TAG}"
+      - docker tag "${IMAGE_REPO_NAME}:${IMAGE_TAG}" "${REPO_URI}:latest"
+  post_build:
+    commands:
+      - echo Pushing image to Amazon ECR...
+      - docker push "${REPO_URI}:${IMAGE_TAG}"
+      - docker push "${REPO_URI}:latest"
+      - echo Done! Image URI -> "${REPO_URI}:${IMAGE_TAG}"

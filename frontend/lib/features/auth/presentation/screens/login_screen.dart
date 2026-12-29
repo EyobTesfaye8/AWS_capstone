@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../core/constants/roles.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/widgets/demo_mode_banner.dart';
 import '../../../../core/widgets/error_banner.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/auth_form_fields.dart';
@@ -41,12 +39,6 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _enterDemo(UserRole role) async {
-    final auth = context.read<AuthProvider>();
-    await auth.enterDemoWorkspace(role: role);
-    if (mounted) context.go('/home');
-  }
-
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -66,12 +58,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     title: 'Welcome back',
                     subtitle:
                         'Sign in to manage your farms, run crop scans, and review insights.',
-                  ),
-                  const SizedBox(height: 16),
-                  DemoModeBanner(
-                    text: auth.isDemoMode
-                        ? 'Demo mode active · Tap toggle below for live /api/v1'
-                        : 'Live API mode · Connected to configured backend URL',
                   ),
                   const SizedBox(height: 20),
                   if (auth.error != null) ...[
@@ -165,85 +151,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                   : const Text('Sign in'),
                             ),
                           ),
-                          const SizedBox(height: 12),
-                          SwitchListTile.adaptive(
-                            contentPadding: EdgeInsets.zero,
-                            dense: true,
-                            title: const Text(
-                              'Use offline Demo Mode',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.ink,
-                              ),
-                            ),
-                            subtitle: const Text(
-                              'Skip live backend requests during testing',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                            value: auth.isDemoMode,
-                            activeTrackColor: AppColors.primary,
-                            onChanged: (v) => auth.setDemoMode(v),
-                          ),
                         ],
                       ),
                     ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Quick Demo Workspace',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Preview role-aware views with clearly labeled demo data.',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: auth.isLoading
-                                    ? null
-                                    : () => _enterDemo(UserRole.farmer),
-                                child: const Text('Farmer'),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: auth.isLoading
-                                    ? null
-                                    : () => _enterDemo(UserRole.agronomist),
-                                child: const Text('Agronomist'),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
                     ),
                   ),
                   const SizedBox(height: 20),

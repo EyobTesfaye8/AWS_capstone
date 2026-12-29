@@ -2,8 +2,17 @@ import type { AppSettings } from '../types/rag';
 
 const SETTINGS_STORAGE_KEY = 'farmprint_admin_settings_v1';
 
+function defaultRagBaseUrl(): string {
+  const envBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+  if (envBaseUrl) return envBaseUrl.replace(/\/+$/, '');
+  // Use same-origin Vercel proxy in HTTPS production to avoid CORS blocks from sslip.io
+  if (typeof window !== 'undefined' && window.location.protocol === 'https:') {
+    return `${window.location.origin}/rag-api`;
+  }
+  return 'https://13-51-237-3.sslip.io';
+}
+
 export function getDefaultSettings(): AppSettings {
-  const envBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8000';
   const envUseMock =
     import.meta.env.VITE_USE_MOCK_API === undefined
       ? false
@@ -11,7 +20,7 @@ export function getDefaultSettings(): AppSettings {
   const envMaxSize = Number(import.meta.env.VITE_MAX_UPLOAD_SIZE_MB || '50');
 
   return {
-    api_base_url: envBaseUrl.replace(/\/+$/, ''),
+    api_base_url: defaultRagBaseUrl(),
     use_mock_api: envUseMock,
     chunk_size: 1000,
     chunk_overlap: 150,
@@ -29,17 +38,15 @@ export function loadSettings(): AppSettings {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     const savedUrl = (parsed.api_base_url || '').replace(/\/+$/, '');
-    const isStaleLocalUrl =
-      import.meta.env.PROD &&
-      savedUrl.startsWith('http://localhost') &&
-      defaults.api_base_url.startsWith('https://');
+    const isHttpsProd = typeof window !== 'undefined' && window.location.protocol === 'https:';
+    const isStaleOrBlocked =
+      !savedUrl ||
+      (import.meta.env.PROD && savedUrl.startsWith('http://localhost')) ||
+      (isHttpsProd && savedUrl === 'https://13-51-237-3.sslip.io');
     return {
       ...defaults,
       ...parsed,
-      api_base_url: (!savedUrl || isStaleLocalUrl ? defaults.api_base_url : savedUrl).replace(
-        /\/+$/,
-        '',
-      ),
+      api_base_url: (isStaleOrBlocked ? defaults.api_base_url : savedUrl).replace(/\/+$/, ''),
     };
   } catch {
     return defaults;
@@ -49,7 +56,7 @@ export function loadSettings(): AppSettings {
 export function saveSettings(next: AppSettings): void {
   const normalized: AppSettings = {
     ...next,
-    api_base_url: next.api_base_url.trim().replace(/\/+$/, '') || 'http://localhost:8000',
+    api_base_url: next.api_base_url.trim().replace(/\/+$/, '') || defaultRagBaseUrl(),
   };
   window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
 }

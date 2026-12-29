@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/bounding_box_overlay.dart';
 import '../../../../core/widgets/citation_card.dart';
@@ -56,6 +57,7 @@ class DiagnosisResultScreen extends StatelessWidget {
     final farmProvider = _maybeWatch<FarmProvider>(context);
     final settings = _maybeWatch<SettingsProvider>(context);
     final chatProvider = _maybeWatch<ChatProvider>(context);
+    final lang = settings?.languageCode ?? 'en';
     final resolvedFarmName = result == null
         ? null
         : (result.farmName ?? farmProvider?.farmById(result.farmId)?.farmName);
@@ -63,6 +65,30 @@ class DiagnosisResultScreen extends StatelessWidget {
     final effectiveBytes = imageBytes ?? result?.imageBytes;
     final effectiveNotes = (notes ?? result?.farmerNotes)?.trim();
     final hasNotes = effectiveNotes != null && effectiveNotes.isNotEmpty;
+
+    final bboxSpecs = result != null
+        ? result.boundingBoxes
+            .map(
+              (b) => BoundingBoxSpec(
+                bbox: b.bbox,
+                label: b.label,
+                confidence: b.confidence,
+              ),
+            )
+            .toList()
+        : const <BoundingBoxSpec>[];
+
+    final seenRefKeys = <String>{};
+    final uniqueCitations = (result?.citations ?? const []).where((c) {
+      final shortTitle = c.sourceTitle
+          .replaceAll(RegExp(r'\s+[—–-]\s+[^—–-]+,\s*p\.\s*\d+$'), '')
+          .trim();
+      final key = (shortTitle.isNotEmpty ? shortTitle : c.sourceTitle)
+          .toLowerCase();
+      if (key.isEmpty || seenRefKeys.contains(key)) return false;
+      seenRefKeys.add(key);
+      return true;
+    }).toList();
 
     final imageWidget = CropImagePreview(
       imagePath: effectivePath,
@@ -73,14 +99,21 @@ class DiagnosisResultScreen extends StatelessWidget {
       fallbackBuilder: (_) => _imagePlaceholder(),
     );
 
+    final fullResImageWidget = CropImagePreview(
+      imagePath: effectivePath,
+      imageBytes: effectiveBytes,
+      fit: BoxFit.contain,
+      fallbackBuilder: (_) => _imagePlaceholder(),
+    );
+
     return Scaffold(
       backgroundColor: background,
       appBar: AppBar(
         backgroundColor: background,
         elevation: 0,
-        title: const Text(
-          'Diagnosis Results',
-          style: TextStyle(
+        title: Text(
+          AppStrings.t('title_diagnosis', lang),
+          style: const TextStyle(
             fontWeight: FontWeight.bold,
             color: AppColors.ink,
           ),
@@ -112,25 +145,65 @@ class DiagnosisResultScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: SizedBox(
-                      height: 205,
-                      width: double.infinity,
-                      child: result != null && result.boundingBoxes.isNotEmpty
-                          ? BoundingBoxOverlay(
-                              boxes: result.boundingBoxes
-                                  .map(
-                                    (b) => BoundingBoxSpec(
-                                      bbox: b.bbox,
-                                      label: b.label,
-                                      confidence: b.confidence,
-                                    ),
+                  GestureDetector(
+                    onTap: () => FullscreenImageViewer.show(
+                      context,
+                      image: fullResImageWidget,
+                      boxes: bboxSpecs,
+                      title: result?.cvLabel ?? 'Crop Scan Preview',
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: SizedBox(
+                        height: 205,
+                        width: double.infinity,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            bboxSpecs.isNotEmpty
+                                ? BoundingBoxOverlay(
+                                    boxes: bboxSpecs,
+                                    child: imageWidget,
                                   )
-                                  .toList(),
-                              child: imageWidget,
-                            )
-                          : imageWidget,
+                                : imageWidget,
+                            Positioned(
+                              right: 8,
+                              bottom: 8,
+                              child: IgnorePointer(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.6),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.zoom_in_rounded,
+                                        color: Colors.white,
+                                        size: 13,
+                                      ),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        'Tap to zoom',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -226,9 +299,9 @@ class DiagnosisResultScreen extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 20),
-            const Text(
-              'Diagnosis overview',
-              style: TextStyle(
+            Text(
+              AppStrings.t('diag_overview', lang),
+              style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
                 color: AppColors.ink,
@@ -275,31 +348,40 @@ class DiagnosisResultScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
               ],
-              if (result.citations.isNotEmpty) ...[
-                const Text(
-                  'Verified references',
-                  style: TextStyle(
+              if (uniqueCitations.isNotEmpty) ...[
+                Text(
+                  AppStrings.t('diag_references', lang),
+                  style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                     color: AppColors.ink,
                   ),
                 ),
                 const SizedBox(height: 8),
-                ...result.citations.map(
-                  (c) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: CitationCard(
-                      title: c.sourceTitle,
-                      url: c.sourceUrl,
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Reference URL: ${c.sourceUrl}'),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+                ...uniqueCitations.map(
+                  (c) {
+                    final displayTitle = c.sourceTitle
+                        .replaceAll(RegExp(r'\s+[—–-]\s+[^—–-]+,\s*p\.\s*\d+$'), '')
+                        .trim();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: CitationCard(
+                        title: displayTitle.isNotEmpty ? displayTitle : c.sourceTitle,
+                        url: c.sourceUrl,
+                        onTap: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                c.sourceUrl.isNotEmpty
+                                    ? '${c.sourceTitle}: ${c.sourceUrl}'
+                                    : c.sourceTitle,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 4),
               ],
@@ -358,7 +440,7 @@ class DiagnosisResultScreen extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: () => QaChatDrawer.show(context, scan: result),
                   icon: const Icon(Icons.chat_bubble_outline_rounded, size: 19),
-                  label: const Text('Ask follow-up question'),
+                  label: Text(AppStrings.t('diag_follow_up', lang)),
                 ),
               ),
             ],
@@ -369,7 +451,7 @@ class DiagnosisResultScreen extends StatelessWidget {
               child: ElevatedButton.icon(
                 onPressed: () => Navigator.pop(context),
                 icon: const Icon(Icons.camera_alt_outlined),
-                label: const Text('Scan another crop'),
+                label: Text(AppStrings.t('diag_scan_another', lang)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: forest,
                   foregroundColor: Colors.white,

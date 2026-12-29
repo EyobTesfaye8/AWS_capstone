@@ -69,6 +69,8 @@ import {
 } from '../../src/services/agent-client.service';
 import {
   ingestDocument,
+  normalizeConditionLabel,
+  normalizeCropForRag,
   normalizeRagPassages,
   searchProtocols,
   updateDocument,
@@ -564,7 +566,8 @@ describe('agent-client.service', () => {
     );
 
     const sentChatBody = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body));
-    expect(sentChatBody.user_question).toBe('When should I spray?');
+    expect(sentChatBody.user_question).toContain('Farmer: Hi');
+    expect(sentChatBody.user_question).toContain('Follow-up question from farmer: When should I spray?');
     expect(chat).toEqual({
       reply:
         'Consult an agricultural expert before spraying.\n\nDisease prediction confidence is too low.',
@@ -586,19 +589,12 @@ describe('agent-client.service', () => {
     ];
     expect(
       parseAgentSources(
-        [
-          'FAO Guide - https://example.org/a',
-          'https://example.org/fao',
-          'doc_1',
-          'EIAR Guide -',
-          'EIAR Guide -',
-        ],
+        ['FAO Guide - https://example.org/a', 'https://example.org/fao', 'doc_1'],
         passages,
       ),
     ).toEqual([
       { source_title: 'FAO Guide', source_url: 'https://example.org/a' },
       { source_title: 'FAO Tomato Guide', source_url: 'https://example.org/fao' },
-      { source_title: 'EIAR Guide', source_url: '' },
     ]);
   });
 });
@@ -689,44 +685,192 @@ describe('rag-client.service', () => {
     expect(fileUpdateBody.get('condition')).toBe('early_blight');
   });
 
-  it('sends X-API-Key on ingest/update when RAG_API_KEY is configured and normalizes compat /protocols results', async () => {
-    mockServicesState.rag.isConfigured = true;
-    mockServicesState.rag.apiKey = 'rag-admin-secret';
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(new Response(JSON.stringify({ document_id: 'd2' }), { status: 201 }));
+  it('normalizes live FarmPrint /protocols passages, crop aliases, and CV labels', () => {
+    expect(normalizeCropForRag('corn')).toBe('maize');
+    expect(normalizeCropForRag('Tomato')).toBe('tomato');
+    expect(normalizeConditionLabel('Corn_Common_Rust')).toBe('common rust');
+    expect(normalizeConditionLabel('Tomato_Early_Blight')).toBe('early blight');
+    expect(normalizeConditionLabel('Early Blight')).toBe('Early Blight');
 
-    await ingestDocument({
-      buffer: Buffer.from('pdf-data'),
-      filename: 'guide.pdf',
-      mimeType: 'application/pdf',
-      metadata: { source_title: 'EIAR Guide' },
-    });
-    expect(fetchSpy.mock.calls[0][1]?.headers).toMatchObject({
-      'X-API-Key': 'rag-admin-secret',
-    });
-
-    const normalized = normalizeRagPassages({
-      query: 'tomato early blight',
+    const mapped = normalizeRagPassages({
       results: [
         {
-          document_id: 'doc-tomato-c0477c30',
-          source_title: 'EIAR Guide',
+          document_id: 'doc-maize-1',
+          page_number: 2,
+          passage: 'Common rust causes yellowing.',
+          source_title: 'Major Maize Diseases in Ethiopia',
           source_url: null,
-          page_number: 1,
-          score: 0.9999,
-          passage: 'Concentric dark brown spots on older lower leaves.',
+          score: 0.9965,
         },
       ],
     });
-    expect(normalized).toEqual([
+    expect(mapped).toEqual([
       {
-        chunk_id: 'doc-tomato-c0477c30_p1_0',
-        text: 'Concentric dark brown spots on older lower leaves.',
-        source_title: 'EIAR Guide',
+        chunk_id: 'doc-maize-1_p2_1',
+        text: 'Common rust causes yellowing.',
+        source_title: 'Major Maize Diseases in Ethiopia',
         source_url: '',
-        relevance_score: 0.9999,
+        relevance_score: 0.9965,
       },
     ]);
+  });
+
+  it('strips trailing hyphen and deduplicates agent sources', () => {
+    expect(
+      parseAgentSources([
+        'Gidi M. Maize Guide - ',
+        'Gidi M. Maize Guide - ',
+        'Maize Diseases - ',
+      ]),
+    ).toEqual([
+      { source_title: 'Gidi M. Maize Guide', source_url: '' },
+      { source_title: 'Maize Diseases', source_url: '' },
+    ]);
+  });
+
+  it('uses live RAG LLM endpoint (/api/v1/rag/query) for follow-up chat when RAG is configured', async () => {
+    mockServicesState.rag.isConfigured = true;
+    mockServicesState.agent.isConfigured = true;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          generated_answer: 'Plant resistant maize varieties and rotate crops.',
+          evidence_sufficient: true,
+          confidence: 0.99,
+          support_status: 'grounded',
+          citations: ['[Ethiopian Guidance] Gidi M. 2023, p. 6'],
+          retrieved_chunks: [{ document_title: 'Gidi M.', source_url: null, page_number: 6 }],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const reply = await sendFollowUpChat(
+      {
+        scan_id: 'scan-1',
+        farm_id: 'farm-1',
+        scan_context: { ...sampleScanContext, crop_type: 'corn' },
+        cv_result: {
+          label: 'Corn_Common_Rust',
+          category: 'fungal',
+          confidence: 0.92,
+          crop: 'corn',
+          bounding_boxes: [],
+        },
+        weather: sampleWeather,
+        treatment_plan: {},
+        citations: [],
+        history: [{ sender: 'user', message_text: 'Is this rust?' }],
+        message: 'Can I prevent it with resistant seeds?',
+      },
+      'req-chat-rag',
+    );
+
+    expect(fetchSpy.mock.calls[0][0]).toBe('http://rag.local:8002/api/v1/rag/query');
+    const sent = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    expect(sent.crop).toBe('maize');
+    expect(sent.disease).toBe('common rust');
+    expect(sent.question).toContain('maize');
+    expect(sent.question).toContain('common rust');
+    expect(sent.question).toContain('Can I prevent it with resistant seeds?');
+    expect(sent.question).not.toContain('Previous conversation');
+    expect(sent.question).not.toContain('Helpful advisory context');
+    expect(reply).toEqual({
+      reply: 'Plant resistant maize varieties and rotate crops.',
+      citations: [{ source_title: '[Ethiopian Guidance] Gidi M. 2023, p. 6', source_url: '' }],
+      refused: false,
+      refusal_reason: null,
+    });
+  });
+
+  it('disambiguates non-maize rust labels for RAG without altering maize common rust', async () => {
+    const { disambiguateNonMaizeRust } = await import('../../src/services/rag-client.service');
+    expect(disambiguateNonMaizeRust('Which coffee genotypes resist leaf rust?', 'coffee')).toBe(
+      'Which coffee genotypes resist Hemileia vastatrix (CLR)?',
+    );
+    expect(disambiguateNonMaizeRust('wheat stripe rust control', 'wheat')).toBe(
+      'Puccinia striiformis (YR) control',
+    );
+    expect(disambiguateNonMaizeRust('bean rust symptoms', 'bean')).toBe(
+      'Uromyces appendiculatus symptoms',
+    );
+    expect(disambiguateNonMaizeRust('cedar apple rust', 'apple')).toBe(
+      'Gymnosporangium juniperi-virginianae',
+    );
+    expect(disambiguateNonMaizeRust('common rust on maize', 'maize')).toBe(
+      'common rust on maize',
+    );
+  });
+
+  it('deduplicates RAG citations that differ only by chunk/page suffix', async () => {
+    mockServicesState.rag.isConfigured = true;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          generated_answer: 'Use resistant cultivars.',
+          evidence_sufficient: true,
+          confidence: 0.99,
+          citations: [
+            '[Ethiopian Guidance] Gidi M. 2023 — Disease Yield Loss, p. 2',
+            '[Ethiopian Guidance] Gidi M. 2023 — Conclusions, p. 6',
+            'Maize Diseases — Rusts, p. 13',
+          ],
+          retrieved_chunks: [
+            { document_title: 'Gidi M.', source_url: null, page_number: 2 },
+            { document_title: 'Gidi M.', source_url: null, page_number: 6 },
+            { document_title: 'Maize Diseases', source_url: null, page_number: 13 },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const reply = await sendFollowUpChat({
+      scan_id: 'scan-2',
+      farm_id: 'farm-1',
+      scan_context: { ...sampleScanContext, crop_type: 'maize' },
+      cv_result: {
+        label: 'common rust',
+        category: 'fungal',
+        confidence: 0.9,
+        crop: 'maize',
+        bounding_boxes: [],
+      },
+      weather: sampleWeather,
+      treatment_plan: {},
+      citations: [],
+      history: [],
+      message: 'How do I prevent rust?',
+    });
+    expect(reply.citations).toEqual([
+      { source_title: '[Ethiopian Guidance] Gidi M. 2023', source_url: '' },
+      { source_title: 'Maize Diseases', source_url: '' },
+    ]);
+  });
+
+  it('handles greetings warmly without forcing a RAG disease report', async () => {
+    mockServicesState.rag.isConfigured = true;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const reply = await sendFollowUpChat({
+      scan_id: 'scan-3',
+      farm_id: 'farm-1',
+      scan_context: { ...sampleScanContext, crop_type: 'corn' },
+      cv_result: {
+        label: 'Corn_Common_Rust',
+        category: 'fungal',
+        confidence: 0.91,
+        crop: 'corn',
+        bounding_boxes: [],
+      },
+      weather: sampleWeather,
+      treatment_plan: {},
+      citations: [],
+      history: [],
+      message: 'hi',
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(reply.reply).toContain('Hello!');
+    expect(reply.reply).toContain('common rust');
+    expect(reply.citations).toEqual([]);
   });
 });

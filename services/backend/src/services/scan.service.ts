@@ -20,6 +20,7 @@ import { logger } from '../utils/logger.util';
 import { toPaginationMeta, type PaginationMeta } from '../validators/common.validator';
 import type { ListScansQuery } from '../validators/scan.validator';
 import * as agentClient from './agent-client.service';
+import * as awsAiService from './aws-ai.service';
 import * as cvClient from './cv-client.service';
 import * as farmService from './farm.service';
 import * as ragClient from './rag-client.service';
@@ -228,7 +229,40 @@ export async function createScan(input: CreateScanServiceInput): Promise<ScanDto
       input.requestId,
     );
 
-    const gated = applySafetyGate(cvResult, agentResponse, env.CONFIDENCE_THRESHOLD);
+    // Enrich Agent v1 boilerplate with real grounded RAG LLM guidance when passages exist
+    let enrichedAgentResponse = agentResponse;
+    if (
+      ragPassages.length > 0 &&
+      topForRag.category !== 'healthy' &&
+      !agentResponse.needs_expert_escalation
+    ) {
+      const normalizedCrop = ragClient.normalizeCropForRag(cvResult.crop ?? farm.crop_type);
+      const normalizedDisease = ragClient.normalizeConditionLabel(topForRag.label);
+      try {
+        const ragSummary = await ragClient.queryRagLlm(
+          {
+            question: `Provide concise symptoms, prevention, and safe management advice for ${normalizedDisease ?? topForRag.label} on ${normalizedCrop ?? farm.crop_type} in Ethiopia.`,
+            crop: normalizedCrop,
+            disease: normalizedDisease,
+            top_k: 4,
+            prioritize_ethiopian: true,
+          },
+          input.requestId,
+        );
+        if (ragSummary.evidence_sufficient && ragSummary.generated_answer) {
+          enrichedAgentResponse = {
+            ...agentResponse,
+            diagnosis_summary: ragSummary.generated_answer,
+            citations:
+              ragSummary.citations.length > 0 ? ragSummary.citations : agentResponse.citations,
+          };
+        }
+      } catch (ragErr) {
+        logger.warn({ err: ragErr, requestId: input.requestId }, 'RAG diagnosis enrichment skipped');
+      }
+    }
+
+    const gated = applySafetyGate(cvResult, enrichedAgentResponse, env.CONFIDENCE_THRESHOLD);
 
     record = await scanRepository.createScan({
       id: scanId,
@@ -250,6 +284,25 @@ export async function createScan(input: CreateScanServiceInput): Promise<ScanDto
   } catch (err) {
     await storageService.deleteObjectBestEffort(imageKey);
     throw err;
+  }
+
+  // Best-effort Amazon SNS alert when low confidence or missing evidence triggers agronomist review
+  if (record.needs_expert_escalation) {
+    void awsAiService.publishAlertBestEffort({
+      subject: `[Agri-AI] Escalated scan in ${farm.region}: ${record.cv_label}`,
+      message: [
+        `A crop scan requires agronomist review.`,
+        `Scan ID: ${record.id}`,
+        `Region: ${farm.region}`,
+        `Crop: ${record.detected_crop ?? farm.crop_type}`,
+        `Top Prediction: ${record.cv_label} (${Math.round(record.confidence * 100)}%)`,
+        `Notes: ${normalizedNotes ?? 'None'}`,
+      ].join('\n'),
+      attributes: {
+        alert_type: 'scan_escalation',
+        region: farm.region,
+      },
+    });
   }
 
   return toScanDto({

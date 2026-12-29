@@ -60,17 +60,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
-  Future<void> _finish({bool demo = false}) async {
+  Future<void> _finish() async {
     final auth = context.read<AuthProvider>();
     await auth.completeOnboarding();
     if (!mounted) return;
-    if (demo) {
-      await auth.enterDemoWorkspace();
-      if (!mounted) return;
-      context.go('/home');
-    } else {
-      context.go('/login');
-    }
+    context.go('/login');
   }
 
   @override
@@ -241,14 +235,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     }
                   },
                   child: Text(isLast ? 'Continue to sign in' : 'Next'),
-                ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: () => _finish(demo: true),
-                  child: const Text('Explore Demo Workspace'),
                 ),
               ),
             ],

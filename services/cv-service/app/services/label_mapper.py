@@ -35,6 +35,22 @@ CLASS_CATALOG: dict[str, Tuple[str, str, DiseaseCategory]] = {
     "apple_rust": ("apple", "Cedar Apple Rust", "fungal"),
     "apple_black_rot": ("apple", "Black Rot", "fungal"),
     "apple_healthy": ("apple", "Healthy", "healthy"),
+    # Common Bean (v4)
+    "bean_angular_leaf_spot": ("bean", "Angular Leaf Spot", "fungal"),
+    "bean_anthracnose": ("bean", "Anthracnose", "fungal"),
+    "bean_rust": ("bean", "Bean Rust", "fungal"),
+    "bean_healthy": ("bean", "Healthy", "healthy"),
+    # Arabica Coffee (v4)
+    "coffee_cercospora": ("coffee", "Cercospora Leaf Spot", "fungal"),
+    "coffee_cerscospora": ("coffee", "Cercospora Leaf Spot", "fungal"),
+    "coffee_leaf_rust": ("coffee", "Coffee Leaf Rust", "fungal"),
+    "coffee_miner": ("coffee", "Leaf Miner", "pest"),
+    "coffee_phoma": ("coffee", "Phoma Leaf Spot", "fungal"),
+    "coffee_healthy": ("coffee", "Healthy", "healthy"),
+    # Wheat (v4)
+    "wheat_septoria": ("wheat", "Septoria Leaf Blotch", "fungal"),
+    "wheat_stripe_rust": ("wheat", "Stripe Rust (Yellow Rust)", "fungal"),
+    "wheat_healthy": ("wheat", "Healthy", "healthy"),
 }
 
 
@@ -88,7 +104,7 @@ def map_raw_label(
     # Fallback formatting for unseen or generic labels
     parts = [p for p in norm.split("_") if p]
     crop = crop_hint.lower() if crop_hint else None
-    for candidate in ("tomato", "corn", "potato", "pepper", "apple", "grape", "coffee", "wheat"):
+    for candidate in ("tomato", "corn", "potato", "pepper", "apple", "bean", "coffee", "wheat", "grape"):
         if candidate in parts:
             crop = "maize" if candidate == "corn" else candidate
             parts = [p for p in parts if p != candidate]

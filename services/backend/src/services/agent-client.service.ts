@@ -9,7 +9,13 @@ import type {
 import type { WeatherSnapshot } from '../types/weather.types';
 import { ServiceUnavailableError } from '../utils/errors.util';
 import { fetchJsonValidated } from '../utils/http-client.util';
-import type { RagPassage } from './rag-client.service';
+import { logger } from '../utils/logger.util';
+import {
+  normalizeConditionLabel,
+  normalizeCropForRag,
+  queryRagLlm,
+  type RagPassage,
+} from './rag-client.service';
 
 export interface AgentScanContext {
   farm_region: string;
@@ -88,44 +94,52 @@ function toAgentWeather(weather: WeatherSnapshot): AgentWeatherContext {
 
 export function parseAgentSources(sources: string[], ragPassages: RagPassage[] = []): Citation[] {
   const seen = new Set<string>();
-  const citations: Citation[] = [];
+  const parsed: Citation[] = [];
 
   for (const rawEntry of sources) {
     const entry = rawEntry.trim();
     if (!entry) continue;
 
-    let citation: Citation;
-    // Live agent formats citations as "<source_title> - <source_url>" (leaves trailing " -" when URL is empty)
+    let item: Citation;
+    // Live agent formats citations as "<source_title> - <source_url>" (sometimes empty URL -> trailing " -")
     const sepIdx = entry.lastIndexOf(' - http');
     if (sepIdx > 0) {
-      citation = {
+      item = {
         source_title: entry.slice(0, sepIdx).trim(),
         source_url: entry.slice(sepIdx + 3).trim(),
       };
     } else if (/^https?:\/\//i.test(entry)) {
       const matched = ragPassages.find((p) => p.source_url === entry);
-      citation = {
+      item = {
         source_title: matched?.source_title ?? entry,
         source_url: entry,
       };
     } else {
-      const cleanedTitle = entry.replace(/\s+-\s*$/, '').trim();
+      const cleanedTitle = entry.replace(/\s*-\s*$/, '').trim();
+      if (!cleanedTitle) continue;
       const matched = ragPassages.find(
-        (p) => p.source_title.toLowerCase() === cleanedTitle.toLowerCase() || p.chunk_id === cleanedTitle,
+        (p) =>
+          p.source_title.toLowerCase() === cleanedTitle.toLowerCase() ||
+          p.chunk_id === cleanedTitle,
       );
-      citation = matched
-        ? { source_title: matched.source_title, source_url: matched.source_url }
-        : { source_title: cleanedTitle, source_url: '' };
+      item = matched
+        ? {
+            source_title: matched.source_title,
+            source_url: matched.source_url,
+          }
+        : {
+            source_title: cleanedTitle,
+            source_url: '',
+          };
     }
 
-    const dedupeKey = `${citation.source_title.toLowerCase()}|${citation.source_url}`;
-    if (!seen.has(dedupeKey)) {
-      seen.add(dedupeKey);
-      citations.push(citation);
-    }
+    const dedupeKey = `${item.source_title.toLowerCase()}|${item.source_url.toLowerCase()}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    parsed.push(item);
   }
 
-  return citations;
+  return parsed;
 }
 
 async function callAgentAssess(
@@ -160,7 +174,8 @@ export async function generateDiagnosis(
   },
   requestId?: string,
 ): Promise<AgentDiagnosisResponse> {
-  const crop = payload.cv_result.crop ?? payload.scan_context.crop_type;
+  const rawCrop = payload.cv_result.crop ?? payload.scan_context.crop_type;
+  const crop = normalizeCropForRag(rawCrop) ?? rawCrop;
   const passages = payload.rag_result?.passages ?? [];
 
   const raw = await callAgentAssess(
@@ -174,7 +189,7 @@ export async function generateDiagnosis(
         quality_issue: payload.cv_result.quality_issue,
         crop,
         predictions: payload.cv_result.predictions.map((prediction) => ({
-          label: prediction.label,
+          label: normalizeConditionLabel(prediction.label) ?? prediction.label,
           category: prediction.category,
           confidence: prediction.confidence,
           bbox: prediction.bbox.map((coord) => Math.round(coord)),
@@ -200,6 +215,42 @@ export async function generateDiagnosis(
     uncertainty_notice: raw.warning ?? null,
     citations: parseAgentSources(raw.sources ?? [], passages),
   };
+}
+
+export function buildRagFollowUpQuery(
+  crop: string,
+  condition: string,
+  userMessage: string,
+): string {
+  const cleaned = userMessage.trim().replace(/\s+/g, ' ');
+  const lower = cleaned.toLowerCase();
+  const normCrop = crop.trim();
+  const normCondition = condition.trim();
+
+  const parts: string[] = [];
+  if (normCrop && !lower.includes(normCrop.toLowerCase())) {
+    parts.push(normCrop);
+  }
+  if (
+    normCondition &&
+    normCondition.toLowerCase() !== 'unknown condition' &&
+    !lower.includes(normCondition.toLowerCase())
+  ) {
+    parts.push(normCondition);
+  }
+
+  const prefix = parts.length > 0 ? `${parts.join(' ')}: ` : '';
+  const isVagueAction =
+    /\b(next steps?|what (should|can|do) i do|what now|how (do|can) i (treat|fix|manage|handle|control|stop)|treatment|remedy|cure|help|advice|recommend)\b/i.test(
+      cleaned,
+    );
+  const hasDomainTerms = /\b(management|prevention|treatment|control|symptoms|fungicide)\b/i.test(
+    cleaned,
+  );
+  const suffix =
+    isVagueAction && !hasDomainTerms ? ' (management, prevention, treatment)' : '';
+
+  return `${prefix}${cleaned}${suffix}`.trim();
 }
 
 export async function sendFollowUpChat(
@@ -228,20 +279,122 @@ export async function sendFollowUpChat(
   },
   requestId?: string,
 ): Promise<AgentChatResponse> {
-  const crop = payload.cv_result.crop ?? payload.scan_context.crop_type;
+  const rawCrop = payload.cv_result.crop ?? payload.scan_context.crop_type;
+  const crop = normalizeCropForRag(rawCrop) ?? rawCrop;
+  const condition = normalizeConditionLabel(payload.cv_result.label) ?? payload.cv_result.label;
   const passages = payload.rag_result?.passages ?? [];
+
+  // Respond warmly to simple greetings without forcing a rigid disease-report template
+  const normalizedMsg = payload.message.trim().toLowerCase().replace(/[!.,?]+$/g, '');
+  const GREETINGS = new Set([
+    'hi',
+    'hello',
+    'hey',
+    'selam',
+    'good morning',
+    'good afternoon',
+    'good evening',
+    'hi there',
+    'hello there',
+    'thanks',
+    'thank you',
+  ]);
+  if (GREETINGS.has(normalizedMsg)) {
+    const isThanks = normalizedMsg.startsWith('thank');
+    return {
+      reply: isThanks
+        ? `You're welcome! Let me know if you have any other questions about **${condition}** on your **${crop}** crop.`
+        : `Hello! I'm ready to help with your **${crop}** scan (**${condition}**, ${Math.round(payload.cv_result.confidence * 100)}% model confidence). What would you like to know — symptoms, prevention, resistant varieties, or safe management?`,
+      citations: [],
+      refused: false,
+      refusal_reason: null,
+    };
+  }
+
+  // Fold recent saved chat turns only for the /agent/assess fallback path.
+  const recentHistory = payload.history.slice(-6);
+  const formattedQuestion =
+    recentHistory.length > 0
+      ? [
+          'Previous conversation for this scan:',
+          ...recentHistory.map(
+            (m) => `${m.sender === 'user' ? 'Farmer' : 'Advisor'}: ${m.message_text.slice(0, 260)}`,
+          ),
+          '',
+          `Follow-up question from farmer: ${payload.message}`,
+        ].join('\n')
+      : payload.message;
+
+  // Prefer the live RAG LLM endpoint (/api/v1/rag/query) for interactive Q&A.
+  // Keep the retrieval query concise and anchored on crop + disease — verbose
+  // boilerplate or chat history degrades FarmPrint's cross-encoder reranker score.
+  if (servicesConfig.rag.isConfigured) {
+    try {
+      const ragQuery = buildRagFollowUpQuery(crop, condition, payload.message);
+      let ragAnswer = await queryRagLlm(
+        {
+          question: ragQuery,
+          crop,
+          disease: condition,
+          top_k: 5,
+          prioritize_ethiopian: true,
+        },
+        requestId,
+      );
+
+      // If a conversational phrasing still trips the RAG evidence gate, retry once
+      // with a clean disease-scoped advisory query before returning Insufficient Evidence.
+      const isShortOrContextual =
+        payload.message.trim().split(/\s+/).length <= 10 ||
+        /\b(it|this|that|next|step|now|do|treat|fix|help|spray|cure)\b/i.test(payload.message);
+      if (
+        !ragAnswer.evidence_sufficient &&
+        (isShortOrContextual || passages.some((p) => p.relevance_score >= 0.4)) &&
+        condition.toLowerCase() !== 'unknown condition'
+      ) {
+        logger.info(
+          { requestId, ragQuery, crop, condition },
+          'Initial RAG follow-up below threshold; retrying with canonical crop+disease query',
+        );
+        const retryAnswer = await queryRagLlm(
+          {
+            question: `Provide concise symptoms, prevention, and safe management advice for ${condition} on ${crop} in Ethiopia.`,
+            crop,
+            disease: condition,
+            top_k: 5,
+            prioritize_ethiopian: true,
+          },
+          requestId,
+        );
+        if (retryAnswer.evidence_sufficient && retryAnswer.generated_answer) {
+          ragAnswer = retryAnswer;
+        }
+      }
+
+      if (ragAnswer.generated_answer) {
+        return {
+          reply: ragAnswer.generated_answer,
+          citations: ragAnswer.citations,
+          refused: false,
+          refusal_reason: null,
+        };
+      }
+    } catch (err) {
+      logger.warn({ err, requestId }, 'RAG LLM follow-up failed; falling back to agent /agent/assess');
+    }
+  }
 
   const predictions =
     payload.cv_result.bounding_boxes.length > 0
       ? payload.cv_result.bounding_boxes.map((prediction) => ({
-          label: prediction.label,
+          label: normalizeConditionLabel(prediction.label) ?? prediction.label,
           category: prediction.category,
           confidence: prediction.confidence,
           bbox: prediction.bbox.map((coord) => Math.round(coord)),
         }))
       : [
           {
-            label: payload.cv_result.label,
+            label: condition,
             category: payload.cv_result.category,
             confidence: payload.cv_result.confidence,
             bbox: [0, 0, 0, 0],
@@ -262,7 +415,7 @@ export async function sendFollowUpChat(
       },
       rag_result: { passages },
       weather: toAgentWeather(payload.weather),
-      user_question: payload.message,
+      user_question: formattedQuestion,
     },
     requestId,
   );

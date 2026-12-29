@@ -55,10 +55,10 @@ export function OutbreakAnalyticsPage() {
         <BarChart3 className="mx-auto mb-3 h-10 w-10 text-slate-400" />
         <h2 className="text-base font-semibold text-slate-900">Connect Backend First</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Sign in with an agronomist or admin account on the Specialist Triage page to load live regional analytics.
+          Sign in with an agronomist or admin account on the Specialist Portal to load live regional analytics.
         </p>
-        <Link to="/triage" className="btn-primary mt-4 inline-flex">
-          Go to Specialist Triage Sign-In
+        <Link to="/specialist" className="btn-primary mt-4 inline-flex">
+          Go to Specialist Sign-In
         </Link>
       </div>
     );
@@ -144,7 +144,7 @@ export function OutbreakAnalyticsPage() {
         ) : (
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={diseaseFreq.slice(0, 10)}>
+              <BarChart data={(Array.isArray(diseaseFreq) ? diseaseFreq : []).slice(0, 10)}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                 <XAxis dataKey="label" tick={{ fontSize: 11 }} interval={0} angle={-20} textAnchor="end" height={60} />
                 <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />

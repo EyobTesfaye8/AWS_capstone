@@ -90,19 +90,29 @@ export interface RiskAlert {
 }
 
 export function getBackendBaseUrl(): string {
+  const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
+  const proxyUrl = isHttps ? `${window.location.origin}/backend-api` : 'http://51.20.78.230:3000/api/v1';
   const stored = window.localStorage.getItem(BACKEND_URL_KEY)?.trim();
   const envUrl = (import.meta.env.VITE_BACKEND_API_URL as string | undefined)?.trim();
-  // On deployed HTTPS hosts (Vercel), default to the same-origin /backend-api proxy
-  // so browsers never block HTTPS -> HTTP EC2 mixed content or CORS.
-  const fallback =
-    typeof window !== 'undefined' && window.location.protocol === 'https:'
-      ? `${window.location.origin}/backend-api`
-      : 'http://51.20.78.230:3000/api/v1';
-  return (stored || envUrl || fallback).replace(/\/+$/, '');
+
+  // Auto-upgrade any stale/mixed-content HTTP URL when served over HTTPS (Vercel)
+  if (isHttps && stored && stored.startsWith('http://')) {
+    return proxyUrl;
+  }
+  if (isHttps && envUrl && envUrl.startsWith('http://')) {
+    return proxyUrl;
+  }
+  return (stored || envUrl || proxyUrl).replace(/\/+$/, '');
 }
 
 export function setBackendBaseUrl(url: string): void {
-  window.localStorage.setItem(BACKEND_URL_KEY, url.trim().replace(/\/+$/, ''));
+  const cleaned = url.trim().replace(/\/+$/, '');
+  const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
+  if (isHttps && cleaned.startsWith('http://')) {
+    window.localStorage.setItem(BACKEND_URL_KEY, `${window.location.origin}/backend-api`);
+    return;
+  }
+  window.localStorage.setItem(BACKEND_URL_KEY, cleaned);
 }
 
 export function getBackendToken(): string | null {
@@ -176,20 +186,53 @@ export async function submitTriageReview(
 export async function fetchAnalyticsOverview(windowDays = 14) {
   const client = backendClient();
   const [freqRes, trendRes, regionRes, alertRes] = await Promise.all([
-    client.get<{ data: DiseaseFrequencyItem[] }>('/analytics/disease-frequency'),
-    client.get<{ data: OutbreakTrendPoint[] }>('/analytics/trends'),
-    client.get<{ data: RegionRiskSummary[] }>('/analytics/regions'),
-    client.get<{ alerts: RiskAlert[]; window_days: number; generated_at: string }>(
-      '/analytics/risk-alerts',
-      { params: { window_days: windowDays } },
+    client.get<{ data?: { items?: DiseaseFrequencyItem[] } | DiseaseFrequencyItem[] }>(
+      '/analytics/disease-frequency',
     ),
+    client.get<{ data?: { points?: OutbreakTrendPoint[] } | OutbreakTrendPoint[] }>(
+      '/analytics/trends',
+    ),
+    client.get<{ data?: { regions?: RegionRiskSummary[] } | RegionRiskSummary[] }>(
+      '/analytics/regions',
+    ),
+    client.get<{
+      data?: { alerts?: RiskAlert[]; window_days?: number; generated_at?: string };
+      alerts?: RiskAlert[];
+      window_days?: number;
+      generated_at?: string;
+    }>('/analytics/risk-alerts', { params: { window_days: windowDays } }),
   ]);
+
+  const rawFreq = freqRes.data?.data;
+  const diseaseFrequency = Array.isArray(rawFreq)
+    ? rawFreq
+    : Array.isArray(rawFreq?.items)
+      ? rawFreq.items
+      : [];
+
+  const rawTrends = trendRes.data?.data;
+  const trends = Array.isArray(rawTrends)
+    ? rawTrends
+    : Array.isArray(rawTrends?.points)
+      ? rawTrends.points
+      : [];
+
+  const rawRegions = regionRes.data?.data;
+  const regions = Array.isArray(rawRegions)
+    ? rawRegions
+    : Array.isArray(rawRegions?.regions)
+      ? rawRegions.regions
+      : [];
+
+  const rawAlertsPayload = alertRes.data?.data ?? alertRes.data;
+  const alerts = Array.isArray(rawAlertsPayload?.alerts) ? rawAlertsPayload.alerts : [];
+
   return {
-    diseaseFrequency: freqRes.data.data ?? [],
-    trends: trendRes.data.data ?? [],
-    regions: regionRes.data.data ?? [],
-    alerts: alertRes.data.alerts ?? [],
-    windowDays: alertRes.data.window_days ?? windowDays,
+    diseaseFrequency,
+    trends,
+    regions,
+    alerts,
+    windowDays: rawAlertsPayload?.window_days ?? windowDays,
   };
 }
 

@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.14.4
+  sdk: ^3.13.0
 
 dependencies:
   flutter:
@@ -18,7 +18,10 @@ dependencies:
   intl: ^0.20.2
   provider: ^6.1.2
   shared_preferences: ^2.3.3
-
+  flutter_markdown_plus: ^2.0.2
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+  geolocator: ^14.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

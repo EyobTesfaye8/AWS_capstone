@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     confidence_threshold: float = 0.25
     iou_threshold: float = 0.45
     escalation_threshold: float = 0.70
+    yolo_disease_weight: float = 0.10  # 10% Stage-1 disease deduction + 90% Stage-2 classifier
 
     # OpenCV image quality gate thresholds
     min_blur_laplacian: float = 75.0
@@ -36,9 +37,13 @@ class Settings(BaseSettings):
     min_image_height: int = 224
     max_file_size_mb: int = 10
 
-    # Optional AWS S3 weights sync (for EC2 / SageMaker deployments)
+    # Optional AWS S3 weights sync (for App Runner / EC2 / SageMaker deployments)
     aws_region: str = "us-east-1"
     s3_weights_bucket: str = ""
+    s3_weights_prefix: str = "v4_onnx"
+
+    # Optional shared API key for cross-account calls (leave empty to allow open access)
+    cv_api_key: str = ""
 
     model_config = SettingsConfigDict(
         env_file=str(SERVICE_ROOT / ".env"),

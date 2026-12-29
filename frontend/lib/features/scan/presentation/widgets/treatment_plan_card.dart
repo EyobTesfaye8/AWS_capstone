@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:provider/provider.dart';
 
+import '../../../../core/localization/app_strings.dart';
+import '../../../../core/services/localization_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../settings/presentation/providers/settings_provider.dart';
 import '../../data/models/treatment_plan_model.dart';
 
-class TreatmentPlanCard extends StatelessWidget {
+class TreatmentPlanCard extends StatefulWidget {
   const TreatmentPlanCard({
     super.key,
     required this.plan,
@@ -14,7 +19,78 @@ class TreatmentPlanCard extends StatelessWidget {
   final bool isEscalated;
 
   @override
+  State<TreatmentPlanCard> createState() => _TreatmentPlanCardState();
+}
+
+class _TreatmentPlanCardState extends State<TreatmentPlanCard> {
+  String? _amharicSummary;
+  bool _showAmharic = false;
+  bool _translating = false;
+  String? _statusMsg;
+
+  Future<void> _toggleTranslate() async {
+    if (_showAmharic) {
+      setState(() {
+        _showAmharic = false;
+        _statusMsg = null;
+      });
+      return;
+    }
+    if (_amharicSummary != null) {
+      setState(() {
+        _showAmharic = true;
+        _statusMsg = null;
+      });
+      return;
+    }
+
+    LocalizationService? service;
+    try {
+      service = context.read<LocalizationService>();
+    } catch (_) {
+      service = null;
+    }
+    if (service == null) return;
+
+    setState(() {
+      _translating = true;
+      _statusMsg = null;
+    });
+    try {
+      final combined = [
+        widget.plan.diagnosisSummary,
+        if (widget.plan.treatmentSteps.isNotEmpty)
+          '\nRecommended actions:\n${widget.plan.treatmentSteps.map((s) => '- $s').join('\n')}',
+      ].join('\n').trim();
+      final translated = await service.translateText(
+        text: combined,
+        targetLanguage: 'am',
+      );
+      if (!mounted) return;
+      setState(() {
+        _amharicSummary = translated;
+        _showAmharic = true;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _statusMsg = 'Amazon Translate unavailable: $e');
+    } finally {
+      if (mounted) setState(() => _translating = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final plan = widget.plan;
+    String langCode = 'en';
+    try {
+      langCode = context.watch<SettingsProvider>().languageCode;
+    } catch (_) {}
+
+    final displayedSummary = (_showAmharic && _amharicSummary != null)
+        ? _amharicSummary!
+        : plan.diagnosisSummary;
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
@@ -44,16 +120,77 @@ class TreatmentPlanCard extends StatelessWidget {
           ),
           if (plan.diagnosisSummary.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text(
-              plan.diagnosisSummary,
-              style: const TextStyle(
-                fontSize: 13,
-                height: 1.45,
-                color: AppColors.ink,
+            ActionChip(
+              avatar: _translating
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(
+                      Icons.translate_rounded,
+                      size: 15,
+                      color: AppColors.primary,
+                    ),
+              label: Text(
+                _showAmharic
+                    ? AppStrings.t('diag_show_en', langCode)
+                    : AppStrings.t('diag_translate_am', langCode),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.primary,
+                ),
+              ),
+              backgroundColor: AppColors.softGreen,
+              side: BorderSide.none,
+              onPressed: _translating ? null : _toggleTranslate,
+            ),
+            if (_statusMsg != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _statusMsg!,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.warningFg,
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            MarkdownBody(
+              data: displayedSummary,
+              selectable: true,
+              styleSheet: MarkdownStyleSheet(
+                p: const TextStyle(
+                  fontSize: 13,
+                  height: 1.48,
+                  color: AppColors.ink,
+                ),
+                h3: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                  height: 1.4,
+                ),
+                h2: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                  height: 1.4,
+                ),
+                strong: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+                listBullet: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.primary,
+                ),
+                blockSpacing: 6,
               ),
             ),
           ],
-          if (plan.treatmentSteps.isNotEmpty) ...[
+          if (!_showAmharic && plan.treatmentSteps.isNotEmpty) ...[
             const SizedBox(height: 14),
             const Text(
               'Recommended actions',
@@ -99,7 +236,7 @@ class TreatmentPlanCard extends StatelessWidget {
                 ],
               ),
             ),
-          ] else if (plan.withheldReason != null || isEscalated) ...[
+          ] else if (plan.withheldReason != null || widget.isEscalated) ...[
             const SizedBox(height: 12),
             Container(
               width: double.infinity,
